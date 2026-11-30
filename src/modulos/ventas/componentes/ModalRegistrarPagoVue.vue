@@ -20,12 +20,11 @@ export interface Props {
 <script setup lang="ts">
 // Registra el pago de un pedido surtido o en reparto, como "Registrar entrega" de la app móvil:
 // se escribe lo que se recibió en efectivo y lo que falte se pasa solo a tarjeta o transferencia;
-// los dos montos deben sumar el total. El pedido queda Entregado con la fecha de entrega de hoy.
-// Debajo va el comprobante de entrega (foto del recibo firmado; opcional y todavía no se envía, ver
-// pagoEntrega.ts) y se pueden editar las observaciones (p. ej. para anotar una entrega parcial);
-// estas solo se mandan si cambiaron.
-// El pago mixto (efectivo y tarjeta juntos) todavía no se puede guardar: espera la tabla
-// PagoPedidosApp de la API (ver pagoEntrega.ts).
+// los dos montos deben sumar el total; si los dos llevan algo, es pago mixto. El pedido queda
+// Entregado.
+// Debajo va el comprobante de entrega (foto del recibo firmado; opcional). Al elegirla se convierte
+// a JPEG de hasta 2 MB, que es lo que acepta la API (ver pagoEntrega.ts). También se pueden editar
+// las observaciones (p. ej. para anotar una entrega parcial); estas solo se mandan si cambiaron.
 // Al abrir, el efectivo trae el total completo y el foco va a ese campo.
 
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -35,14 +34,17 @@ import IconoVue from '@/componentes/IconoVue.vue'
 import ModalVue from '@/componentes/ModalVue.vue'
 import { formatearMoneda } from '@/modulos/ventas/controladores/formatosPedido'
 import {
-  AVISO_COMPROBANTE_PENDIENTE,
   COMPROBANTE_DISPONIBLE,
   ETIQUETAS_TIPO_PAGO,
-  MENSAJE_MIXTO_PENDIENTE,
+  ErrorComprobante,
+  MAXIMO_COMPROBANTE_MB,
+  MENSAJE_COMPROBANTE_ILEGIBLE,
+  MENSAJE_MIXTO_NO_DISPONIBLE,
   PAGO_MIXTO_DISPONIBLE,
   TIPO_PAGO,
   limpiarMonto,
   montoParaCampo,
+  prepararComprobante,
   restanteParaTarjeta,
   revisarComprobante,
   revisarPago,
@@ -65,7 +67,7 @@ const emit = defineEmits<{
   (e: 'confirmar', pago: PagoEntrega, notas: string | null, comprobante: File | null): void
 }>()
 
-const AVISO = 'El pedido quedará como Entregado con fecha de entrega de hoy.'
+const AVISO = 'El pago se registrará con fecha de hoy y el pedido quedará como Entregado.'
 
 const ID_EFECTIVO = 'pago-efectivo'
 const ID_TARJETA = 'pago-tarjeta'
@@ -89,6 +91,10 @@ const vistaPrevia = ref('')
 const errorComprobante = ref('')
 /** Mientras se arrastra un archivo sobre la zona. */
 const arrastrando = ref(false)
+/** Mientras la foto se convierte a JPEG; no se puede registrar hasta que termine. */
+const preparandoComprobante = ref(false)
+/** Cuenta las fotos elegidas: si se elige o se quita otra mientras se convierte, la anterior se descarta. */
+let turnoComprobante = 0
 
 function liberarVistaPrevia() {
   if (vistaPrevia.value) URL.revokeObjectURL(vistaPrevia.value)
@@ -96,23 +102,37 @@ function liberarVistaPrevia() {
 }
 
 function quitarComprobante() {
+  turnoComprobante++
+  preparandoComprobante.value = false
   liberarVistaPrevia()
   comprobante.value = null
   errorComprobante.value = ''
   if (entradaComprobante.value) entradaComprobante.value.value = ''
 }
 
-function usarArchivo(archivo: File | undefined) {
+async function usarArchivo(archivo: File | undefined) {
   if (!archivo) return
   const error = revisarComprobante(archivo)
   if (error) {
     errorComprobante.value = error
     return
   }
-  liberarVistaPrevia()
-  comprobante.value = archivo
-  vistaPrevia.value = URL.createObjectURL(archivo)
+  const turno = ++turnoComprobante
+  preparandoComprobante.value = true
   errorComprobante.value = ''
+  try {
+    const listo = await prepararComprobante(archivo)
+    if (turno !== turnoComprobante) return
+    liberarVistaPrevia()
+    comprobante.value = listo
+    vistaPrevia.value = URL.createObjectURL(listo)
+  } catch (errorPreparar) {
+    if (turno !== turnoComprobante) return
+    errorComprobante.value =
+      errorPreparar instanceof ErrorComprobante ? errorPreparar.message : MENSAJE_COMPROBANTE_ILEGIBLE
+  } finally {
+    if (turno === turnoComprobante) preparandoComprobante.value = false
+  }
 }
 
 function alElegirArchivo(evento: Event) {
@@ -150,7 +170,7 @@ watch(
 )
 
 const revision = computed(() => revisarPago(props.total, efectivo.value, tarjeta.value))
-const mixtoPendiente = computed(() => revision.value.pago?.tipo === TIPO_PAGO.mixto && !PAGO_MIXTO_DISPONIBLE)
+const mixtoNoDisponible = computed(() => revision.value.pago?.tipo === TIPO_PAGO.mixto && !PAGO_MIXTO_DISPONIBLE)
 const mostrarError = computed(() => !!revision.value.error && intentoRegistrar.value)
 
 function alEscribirEfectivo(evento: Event) {
@@ -179,9 +199,9 @@ async function registrar() {
     document.getElementById(ID_EFECTIVO)?.focus()
     return
   }
-  if (mixtoPendiente.value) return
+  if (mixtoNoDisponible.value || preparandoComprobante.value) return
   const cambiadas = notas.value.trim() !== props.notas.trim()
-  emit('confirmar', pago, cambiadas ? notas.value.trim() : null, comprobante.value)
+  emit('confirmar', pago, cambiadas ? notas.value.trim() : null, COMPROBANTE_DISPONIBLE ? comprobante.value : null)
 }
 </script>
 
@@ -260,17 +280,20 @@ async function registrar() {
           <template v-else>{{ revision.error }}</template>
         </p>
 
-        <p v-if="mixtoPendiente" class="pago__pendiente" role="note">
+        <p v-if="mixtoNoDisponible" class="pago__pendiente" role="note">
           <IconoVue nombre="alerta" :tamano="18" />
-          {{ MENSAJE_MIXTO_PENDIENTE }}
+          {{ MENSAJE_MIXTO_NO_DISPONIBLE }}
         </p>
       </fieldset>
 
-      <div class="comprobante">
+      <div v-if="COMPROBANTE_DISPONIBLE" class="comprobante">
         <p :id="ID_COMPROBANTE" class="comprobante__titulo">
           Comprobante de entrega <span class="notas__opcional">(opcional)</span>
         </p>
-        <p :id="ID_COMPROBANTE_AYUDA" class="pago__ayuda">Foto del recibo firmado por el cliente.</p>
+        <p :id="ID_COMPROBANTE_AYUDA" class="pago__ayuda">
+          Foto del recibo firmado por el cliente. Se envía como JPG de hasta {{ MAXIMO_COMPROBANTE_MB }} MB; si pesa
+          más, se reduce sola.
+        </p>
 
         <input
           ref="entradaComprobante"
@@ -282,8 +305,10 @@ async function registrar() {
           @change="alElegirArchivo"
         />
 
+        <p v-if="preparandoComprobante" class="comprobante__zona" role="status">Preparando la foto…</p>
+
         <div
-          v-if="!comprobante"
+          v-else-if="!comprobante"
           class="comprobante__zona"
           :class="{ 'comprobante__zona--arrastrando': arrastrando, 'comprobante__zona--con-error': !!errorComprobante }"
           @dragover.prevent="arrastrando = true"
@@ -327,7 +352,6 @@ async function registrar() {
         <p v-if="errorComprobante" :id="ID_COMPROBANTE_ERROR" class="comprobante__error" role="alert">
           {{ errorComprobante }}
         </p>
-        <p v-if="!COMPROBANTE_DISPONIBLE" class="comprobante__nota">{{ AVISO_COMPROBANTE_PENDIENTE }}</p>
       </div>
 
       <div class="notas">
@@ -363,7 +387,7 @@ async function registrar() {
 
     <template #pie>
       <BotonVue variante="secundario" :deshabilitado="enviando" @click="emit('cerrar')">Cancelar</BotonVue>
-      <BotonVue variante="exito" :deshabilitado="enviando || mixtoPendiente" @click="registrar">
+      <BotonVue variante="exito" :deshabilitado="enviando || mixtoNoDisponible || preparandoComprobante" @click="registrar">
         {{ enviando ? 'Registrando…' : esEntrega ? 'Confirmar entrega' : 'Registrar pago' }}
       </BotonVue>
     </template>
@@ -618,8 +642,7 @@ async function registrar() {
   white-space: nowrap;
 }
 
-.comprobante__tamano,
-.comprobante__nota {
+.comprobante__tamano {
   color: var(--gf-texto-tenue);
   font-size: 12px;
 }

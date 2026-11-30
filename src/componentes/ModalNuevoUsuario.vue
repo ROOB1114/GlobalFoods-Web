@@ -5,8 +5,18 @@ import BotonVue from '@/componentes/BotonVue.vue'
 import CampoTextoVue from '@/componentes/CampoTextoVue.vue'
 import type { UsuarioAPI } from '@/modulos/administracion/servicios/servicioUsuarios'
 
-// Repartidor: opera el reparto (CU-10). TODO: confirmar con César que la API acepta este TipoUsuario.
-type TipoUsuario = 'Administrador' | 'Empleado' | 'Repartidor' | 'Reporte'
+// Tipos de usuario de la API. AsesorVentas es la asesora de ventas (antes "Empleado"; las cuentas
+// viejas siguen llegando así y se muestran como AsesorVentas). Repartidor opera el reparto (CU-10).
+type TipoUsuario = 'Administrador' | 'AsesorVentas' | 'Repartidor' | 'Reporte'
+
+const TIPOS_USUARIO: TipoUsuario[] = ['Administrador', 'AsesorVentas', 'Repartidor', 'Reporte']
+
+/** El tipo como lo manda la API, sin importar mayúsculas; 'Empleado' es alias de 'AsesorVentas'. */
+function tipoDeUsuario(texto: string): TipoUsuario | null {
+  const normalizado = texto.trim().toLowerCase()
+  if (normalizado === 'empleado') return 'AsesorVentas'
+  return TIPOS_USUARIO.find((tipo) => tipo.toLowerCase() === normalizado) ?? null
+}
 
 interface Props {
   mostrar: boolean
@@ -36,12 +46,7 @@ watch(
       usuario.value = nuevoUsuario.Usuario || ''
       contrasena.value = nuevoUsuario.Contrasena || ''
 
-      const tipo = nuevoUsuario.TipoUsuario || 'Administrador'
-      if (tipo === 'Administrador' || tipo === 'Empleado' || tipo === 'Repartidor' || tipo === 'Reporte') {
-        tipoSeleccionado.value = tipo
-      } else {
-        tipoSeleccionado.value = 'Administrador'
-      }
+      tipoSeleccionado.value = tipoDeUsuario(nuevoUsuario.TipoUsuario || '') ?? 'Administrador'
       confirmacionDatos.value = false
     } else {
       nombre.value = ''
@@ -89,10 +94,10 @@ const handleGuardar = () => {
             <button
               type="button"
               class="modal__tab"
-              :class="{ 'modal__tab--activo': tipoSeleccionado === 'Empleado' }"
-              @click="tipoSeleccionado = 'Empleado'"
+              :class="{ 'modal__tab--activo': tipoSeleccionado === 'AsesorVentas' }"
+              @click="tipoSeleccionado = 'AsesorVentas'"
             >
-              Empleado
+              Asesor de ventas
             </button>
             <button
               type="button"

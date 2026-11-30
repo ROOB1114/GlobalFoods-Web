@@ -1,13 +1,12 @@
 import { formatearMoneda } from '@/modulos/ventas/controladores/formatosPedido'
-import { METODO_PAGO, type MetodoPagoRegistro } from '@/modulos/ventas/controladores/metodosPago'
 
 // Pago al registrar la entrega, igual que en la app móvil: se escribe lo que se recibió en
 // efectivo y lo que falte para el total pasa solo a tarjeta o transferencia. Los dos montos deben
 // sumar exactamente el total; si los dos llevan algo, es pago mixto.
 //
-// TipoPago de la tabla PagoPedidosApp que va a tener la API: 0 pendiente, 1 efectivo, 2 tarjeta,
-// 3 mixto. Mientras no exista, efectivo y tarjeta se guardan como hasta ahora, en MetodoPago del
-// pedido (1 y 2), y el pago mixto no se puede guardar (PAGO_MIXTO_DISPONIBLE).
+// Se guarda con POST /api/pagos-pedidos-app (ver registrarPago() en servicioPedidos). TipoPago:
+// 1 efectivo, 2 tarjeta o transferencia, 3 mixto. 0 (pendiente) solo existe en la web mientras
+// los montos no cuadran; nunca se manda.
 
 export const TIPO_PAGO = {
   pendiente: 0,
@@ -25,14 +24,11 @@ export const ETIQUETAS_TIPO_PAGO: Record<TipoPago, string> = {
   [TIPO_PAGO.mixto]: 'Mixto',
 }
 
-/**
- * Cambiar a true cuando la API tenga la tabla PagoPedidosApp y registrarPago() (servicioPedidos)
- * guarde ahí los montos.
- */
-export const PAGO_MIXTO_DISPONIBLE = false
+/** Si es false, la ventana de cobro no deja registrar un pago mixto (efectivo y tarjeta juntos). */
+export const PAGO_MIXTO_DISPONIBLE = true
 
-export const MENSAJE_MIXTO_PENDIENTE =
-  'El pago mixto se podrá guardar cuando la API tenga la tabla de pagos. Por ahora cobre todo en efectivo o todo con tarjeta o transferencia.'
+export const MENSAJE_MIXTO_NO_DISPONIBLE =
+  'El pago mixto no está disponible. Cobre todo en efectivo o todo con tarjeta o transferencia.'
 
 /** Lo que se cobró al entregar. */
 export interface PagoEntrega {
@@ -119,37 +115,134 @@ export function revisarPago(total: number, textoEfectivo: string, textoTarjeta: 
   return { pago: { efectivo, tarjeta, tipo: tipoDePago(efectivo, tarjeta) }, error: '' }
 }
 
-/**
- * MetodoPago del pedido para un pago de un solo tipo. null para el mixto: ese irá a la tabla
- * PagoPedidosApp cuando exista.
- */
-export function metodoPagoDelPedido(tipo: TipoPago): MetodoPagoRegistro | null {
-  if (tipo === TIPO_PAGO.efectivo) return METODO_PAGO.efectivo
-  if (tipo === TIPO_PAGO.tarjeta) return METODO_PAGO.creditoOTransferencia
-  return null
-}
+// Comprobante de entrega: foto del recibo firmado por el cliente, como en la app móvil. Es
+// opcional. Se sube con POST /api/archivos antes de registrar el pago. La API solo acepta JPEG de
+// hasta 2 MiB, así que la web convierte la foto a JPEG y la reduce antes de subirla
+// (prepararComprobante).
 
-// Comprobante de entrega: foto del recibo firmado por el cliente, como en la app móvil. Por ahora
-// es opcional y no se envía: la API todavía no puede recibir fotos (COMPROBANTE_DISPONIBLE).
+/** Si es false, la ventana de cobro no ofrece el comprobante y registrarPago() no lo sube. */
+export const COMPROBANTE_DISPONIBLE = true
 
-/**
- * Cambiar a true cuando la API pueda recibir la foto y registrarPago() (servicioPedidos) la
- * envíe.
- */
-export const COMPROBANTE_DISPONIBLE = false
+/** Tamaño máximo que acepta la API, en MiB (1 MiB = 1024 × 1024 bytes). */
+export const MAXIMO_COMPROBANTE_MB = 2
+const MAXIMO_COMPROBANTE_BYTES = MAXIMO_COMPROBANTE_MB * 1024 * 1024
 
-export const AVISO_COMPROBANTE_PENDIENTE = 'Por ahora es opcional: la foto se enviará cuando la API pueda recibirla.'
+/** Foto original más pesada que esto no se intenta convertir (el navegador podría quedarse sin memoria). */
+const MAXIMO_ORIGINAL_MB = 25
 
-/** Tamaño máximo de la foto, en MB. Ajustar al que defina la API. */
-export const MAXIMO_COMPROBANTE_MB = 5
+/** Lado más largo con el que se empieza a convertir; suficiente para leer un recibo. */
+const LADO_MAXIMO_INICIAL = 2048
+/** Por debajo de este lado ya no se reduce más. */
+const LADO_MINIMO = 480
+const CALIDADES_JPEG = [0.85, 0.75, 0.65, 0.55]
 
-/** Revisa la foto elegida; regresa el mensaje de error o '' si se puede usar. */
+export const MENSAJE_COMPROBANTE_ILEGIBLE =
+  'No se pudo leer la imagen en este navegador. Tome la foto de nuevo o elija una en formato JPG o PNG.'
+
+/** Revisa la foto elegida antes de convertirla; regresa el mensaje de error o '' si se puede usar. */
 export function revisarComprobante(archivo: File): string {
   if (!archivo.type.startsWith('image/')) return 'El comprobante debe ser una imagen (JPG, PNG o similar).'
-  if (archivo.size > MAXIMO_COMPROBANTE_MB * 1024 * 1024) {
-    return `La imagen pesa más de ${MAXIMO_COMPROBANTE_MB} MB. Elija una más ligera.`
+  if (archivo.size > MAXIMO_ORIGINAL_MB * 1024 * 1024) {
+    return `La imagen pesa más de ${MAXIMO_ORIGINAL_MB} MB. Elija una más ligera.`
   }
   return ''
+}
+
+/** Error al preparar la foto; su mensaje ya es para mostrarse en la ventana. */
+export class ErrorComprobante extends Error {
+  constructor(mensaje: string) {
+    super(mensaje)
+    this.name = 'ErrorComprobante'
+  }
+}
+
+interface ImagenLeida {
+  fuente: CanvasImageSource
+  ancho: number
+  alto: number
+  liberar: () => void
+}
+
+/** Lee la foto con createImageBitmap (respeta la orientación de la cámara) o, si no, con <img>. */
+async function leerImagen(archivo: File): Promise<ImagenLeida> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const mapa = await createImageBitmap(archivo)
+      return { fuente: mapa, ancho: mapa.width, alto: mapa.height, liberar: () => mapa.close() }
+    } catch {
+      // Se intenta con <img>.
+    }
+  }
+
+  const url = URL.createObjectURL(archivo)
+  try {
+    const imagen = new Image()
+    imagen.src = url
+    await imagen.decode()
+    return { fuente: imagen, ancho: imagen.naturalWidth, alto: imagen.naturalHeight, liberar: () => {} }
+  } catch {
+    throw new ErrorComprobante(MENSAJE_COMPROBANTE_ILEGIBLE)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+function aJpeg(lienzo: HTMLCanvasElement, calidad: number): Promise<Blob | null> {
+  return new Promise((resolver) => lienzo.toBlob(resolver, 'image/jpeg', calidad))
+}
+
+/** "recibo.png" → "recibo.jpg". */
+function nombreJpeg(nombre: string): string {
+  const base = nombre.replace(/\.[^./\\]+$/, '').trim() || 'comprobante'
+  return `${base}.jpg`
+}
+
+/**
+ * Convierte la foto a JPEG y la reduce (primero la calidad, luego el tamaño) hasta que pese
+ * MAXIMO_COMPROBANTE_MB o menos. Lanza ErrorComprobante si el navegador no puede leerla o no logra
+ * dejarla en ese peso.
+ */
+export async function prepararComprobante(archivo: File): Promise<File> {
+  const imagen = await leerImagen(archivo)
+  try {
+    if (!imagen.ancho || !imagen.alto) throw new ErrorComprobante(MENSAJE_COMPROBANTE_ILEGIBLE)
+
+    const lienzo = document.createElement('canvas')
+    const contexto = lienzo.getContext('2d')
+    if (!contexto) throw new ErrorComprobante(MENSAJE_COMPROBANTE_ILEGIBLE)
+
+    let escala = Math.min(1, LADO_MAXIMO_INICIAL / Math.max(imagen.ancho, imagen.alto))
+    for (;;) {
+      lienzo.width = Math.max(1, Math.round(imagen.ancho * escala))
+      lienzo.height = Math.max(1, Math.round(imagen.alto * escala))
+      // Fondo blanco: el JPEG no tiene transparencia (un PNG transparente quedaría negro).
+      contexto.fillStyle = '#ffffff'
+      contexto.fillRect(0, 0, lienzo.width, lienzo.height)
+      contexto.drawImage(imagen.fuente, 0, 0, lienzo.width, lienzo.height)
+
+      for (const calidad of CALIDADES_JPEG) {
+        const jpeg = await aJpeg(lienzo, calidad)
+        if (!jpeg) throw new ErrorComprobante(MENSAJE_COMPROBANTE_ILEGIBLE)
+        if (jpeg.size <= MAXIMO_COMPROBANTE_BYTES) {
+          return new File([jpeg], nombreJpeg(archivo.name), { type: 'image/jpeg', lastModified: Date.now() })
+        }
+      }
+
+      if (Math.max(lienzo.width, lienzo.height) <= LADO_MINIMO) {
+        throw new ErrorComprobante(
+          `No se pudo reducir la imagen a ${MAXIMO_COMPROBANTE_MB} MB. Elija otra foto.`,
+        )
+      }
+      escala *= 0.75
+    }
+  } finally {
+    imagen.liberar()
+  }
+}
+
+/** true si la foto ya está lista para subir (JPEG de MAXIMO_COMPROBANTE_MB o menos). */
+export function comprobanteListo(archivo: File): boolean {
+  return archivo.type === 'image/jpeg' && archivo.size <= MAXIMO_COMPROBANTE_BYTES
 }
 
 /** 1536000 → "1.5 MB"; 20480 → "20 KB". */

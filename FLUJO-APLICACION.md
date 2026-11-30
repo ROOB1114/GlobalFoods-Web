@@ -15,7 +15,7 @@ flowchart TD
 
     F --> G[Menú lateral]
     G --> H[Usuarios]
-    G --> I[Ventas]
+    G --> I[Ventas] 
     G --> J[Almacen]
     G --> K[Reparto]
     G --> L[Administración]
@@ -53,6 +53,14 @@ La base actual del sistema tiene estas rutas principales:
 - `InicioSesionVista.vue` envía `usuario` y `contrasena` a `POST /api/auth/login`.
 - La API consulta SQL Server y, si las credenciales son válidas, devuelve un `accessToken`.
 - La interfaz guarda el token y dirige al usuario al panel; si hay un error, muestra el mensaje recibido.
+- La respuesta trae `tipoUsuario`, que decide el menú y los permisos (`obtenerRolUsuario()` lo pasa a minúsculas):
+  - `administrador`: todo el sistema (por ahora conserva también Reparto y todas las acciones de pedidos).
+  - `asesorventas`: la asesora de ventas (Inicio, Pedidos, Clientes y Reportes). Las cuentas viejas llegan como `empleado`; es un alias y la web lo convierte a `asesorventas`.
+  - `repartidor`: solo Reparto.
+  - `cliente`: Inicio y Pedidos (solo los suyos).
+  - `reporte` / `reportes`: solo Reportes.
+  - Cualquier otro tipo (o ninguno) no recibe nada de administrador: solo ve Inicio y el enrutador lo regresa ahí si intenta otra ruta.
+- Al crear o editar usuarios, los tipos son Administrador, Asesor de ventas (`AsesorVentas`), Repartidor y Reporte.
 
 ### 2. Panel principal
 
@@ -123,10 +131,16 @@ flowchart TD
   - Un pedido con `IdSucursal` 0 es de recolección aunque `Observaciones` no lo diga: en lugar de la sucursal se ve "Recolección en congeladora".
   - La columna Método de pago muestra Pendiente, Efectivo o Crédito o transferencia, igual que el detalle ("—" si la API no lo trae).
 - **Detalle** (`DetallePedidoVista.vue`): barra de avance de los cuatro estados, cliente y entrega, y productos con su total. La fecha de entrega sale del mismo campo de la API que la lista. A domicilio, la dirección de entrega lleva su enlace "Ver en Maps"; en recolección se muestra el punto de recolección con su enlace "Ver en Maps"; si además es `IdSucursal` 0, la sucursal dice "Recolección en congeladora". Si el folio no existe, se avisa con un enlace de regreso a la lista.
-- Acciones del detalle, según la Tabla 2 del documento (más el administrador, que por ahora conserva todas): "Editar pedido" (asesora, perfil `empleado`) en Pendiente, "Registrar pago" en En reparto (o en Surtido si es de recolección) y "Cancelar pedido" (asesora y administrador) en Creado o Surtido. "Registrar pago" es de la asesora (CU-11). "Nuevo pedido" solo lo ven la asesora y el cliente (CU-05). Las tres consultan antes el pedido con `GET /api/pedidos/:id` y, si su estado todavía lo permite, lo vuelven a mandar completo con `PUT /api/pedidos/:id` (el método de pago y la fecha de entrega, si la API los regresa, se reenvían con el mismo nombre de campo, salvo lo que cambia la acción). Si el estado ya no lo permite, no se manda nada y se avisa por qué.
-- Cancelar pedido (CU-07): solo en Creado o Surtido; un pedido En reparto no se cancela (si la entrega falla, regresa a Surtido). Pide el motivo (El cliente desistió, Producto no disponible, Datos incorrectos, Entrega no realizada u Otro; con Otro, también la descripción, máximo 250) y confirma; avisa si almacén ya surtió. Manda el mismo pedido con Estatus 5 y el motivo en `Motivo` (pendiente de confirmar con el backend), que queda en la bitácora y sale en Reportes. El pedido no se borra: queda Cancelado, con su propia píldora en los filtros y un aviso en el detalle en lugar de la barra de avance.
-- Registrar pago: en En reparto, o en Surtido solo si es de recolección (un pedido a domicilio sale antes a reparto, Tabla 1), igual que "Registrar entrega" de la app móvil. La ventana muestra el total a cobrar y pide cuánto se recibió en Efectivo (empieza con el total); lo que falte se pasa solo a Tarjeta o transferencia. Debajo dice si cuadra ("Cuadra con el total · Pago: Efectivo") o cuánto falta o sobra; si no cuadra, no deja registrar. Con los dos montos es pago mixto: avisa que se podrá guardar cuando la API tenga la tabla `PagoPedidosApp` y no deja registrar. Se puede adjuntar el comprobante de entrega (foto del recibo firmado; elegir o arrastrar una imagen de hasta 5 MB), por ahora opcional y sin enviarse porque la API todavía no recibe fotos. También se pueden editar las observaciones (máximo 250), p. ej. para anotar una entrega parcial. Manda el mismo pedido con Estatus 4, `MetodoPago` 1 (efectivo) o 2 (tarjeta o transferencia), `FechaEntrega` de hoy (`aaaammdd`) y, solo si se cambiaron, las observaciones (conservando la modalidad al inicio). Al terminar: "Pago registrado. El pedido #id quedó Entregado." y se recarga el pedido. En la lista y el detalle el 2 se sigue viendo como "Crédito o transferencia", porque el sistema interno lo usa también para crédito.
-- Errores de cancelar y registrar pago: sin conexión, se avisa y la ventana sigue abierta; con 400 o 409 (p. ej. el pedido ya cambió de estado), se cierra, se muestra el mensaje y se recarga el pedido; con otro error, se avisa que no fue posible.
+- Acciones del detalle, según la Tabla 2 del documento (más el administrador, que por ahora conserva todas): "Editar pedido" (asesora, perfil `asesorventas`) en Pendiente, "Registrar pago" en En reparto (o en Surtido si es de recolección) y "Cancelar pedido" (asesora y administrador) en Creado o Surtido. "Registrar pago" es de la asesora (CU-11). "Nuevo pedido" solo lo ven la asesora y el cliente (CU-05). Las tres consultan antes el pedido con `GET /api/pedidos/:id`. Editar y cancelar, si el estado todavía lo permite, lo vuelven a mandar completo con `PUT /api/pedidos/:id` (el método de pago y la fecha de entrega, si la API los regresa, se reenvían con el mismo nombre de campo, salvo lo que cambia la acción); registrar pago usa su propia ruta (ver abajo). Si el estado ya no lo permite, no se manda nada y se avisa por qué.
+- Cancelar pedido (CU-07): solo en Creado o Surtido; un pedido En reparto no se cancela (si la entrega falla, regresa a Surtido). Pide el motivo (El cliente desistió, Producto no disponible, Datos incorrectos, Entrega no realizada u Otro; con Otro, también la descripción, máximo 250) y confirma; avisa si almacén ya surtió. Manda el mismo pedido con Estatus 5 y el motivo en `MotivoCancelacion` (obligatorio), que queda en la bitácora y sale en Reportes. El pedido no se borra: queda Cancelado, con su propia píldora en los filtros y un aviso en el detalle en lugar de la barra de avance.
+- Registrar pago: en En reparto, o en Surtido solo si es de recolección (un pedido a domicilio sale antes a reparto, Tabla 1), igual que "Registrar entrega" de la app móvil. La ventana muestra el total a cobrar y pide cuánto se recibió en Efectivo (empieza con el total); lo que falte se pasa solo a Tarjeta o transferencia. Debajo dice si cuadra ("Cuadra con el total · Pago: Efectivo") o cuánto falta o sobra; si no cuadra, no deja registrar. Con los dos montos es pago mixto ("Pago: Mixto"). Se puede adjuntar el comprobante de entrega (foto del recibo firmado; elegir o arrastrar una imagen), que es opcional. Al elegirla, el navegador la convierte a JPEG y le baja calidad o tamaño hasta que pese 2 MB (MiB) o menos, que es lo que acepta la API; mientras, dice "Preparando la foto…" y no deja registrar. Si el navegador no puede leer la imagen (p. ej. un formato que no soporta), lo avisa y pide otra foto. También se pueden editar las observaciones (máximo 250), p. ej. para anotar una entrega parcial.
+- Al registrar, `registrarPago()`:
+  1. Consulta el pedido (`GET /api/pedidos/:id`) y revisa que todavía se pueda cobrar y que los montos sumen su total.
+  2. Solo si se cambiaron las observaciones: `PUT /api/pedidos/:id` con el pedido completo, el **mismo** Estatus y las observaciones nuevas (conservando la modalidad al inicio). Si la API lo rechaza, se muestra su mensaje y el pago no se registra.
+  3. Solo si hay foto: `POST /api/archivos` como `multipart/form-data`, con la imagen en el campo `archivo`; la respuesta trae `IdComprobante`. Si la subida falla, el pago no se registra, se avisa y la ventana sigue abierta para reintentar o quitar la foto.
+  4. `POST /api/pagos-pedidos-app` con `IdPedido`, `TipoPago` (1 efectivo, 2 tarjeta o transferencia, 3 mixto; nunca 0), `MontoEfectivo`, `MontoTarjeta` (en efectivo la tarjeta va en 0 y al revés; juntos suman el total), `FechaPago` (hoy, `aaaammdd`) e `IdComprobante` solo si se subió foto. No se manda el usuario: la API lo toma del token. Esta ruta registra el pago y deja el pedido Entregado.
+- Al terminar: "Pago registrado. El pedido #id quedó Entregado." y se recarga el pedido.
+- Errores de cancelar y registrar pago: sin conexión, se avisa y la ventana sigue abierta; con 400 o 409 (p. ej. el pedido ya cambió de estado), se cierra, se muestra el mensaje y se recarga el pedido; con 403, se cierra y se avisa que no tiene permiso; si falló la foto del comprobante, la ventana sigue abierta con el aviso; con otro error, se avisa que no fue posible.
 - Surtido no se cambia en la web: almacén lo marca en el sistema interno (los CU-08 y CU-09 son del sistema interno, no de la web). El pago se puede registrar en la web o en el sistema interno; ahí, al cobrar, el pedido pasa a Entregado con su método de pago y su fecha de entrega. La lista y el detalle se actualizan solos cada minuto, y al regresar a la pestaña, para reflejarlo (en el detalle, no mientras está abierta la ventana de cancelar o de pago). Ambos muestran el método de pago (Pendiente mientras no se cobra).
 - El detalle muestra el historial del pedido: los eventos que regresa la API de su bitácora.
 - Si la API responde 401, se cierra la sesión y se pasa a inicio de sesión con "Su sesión expiró. Inicie sesión nuevamente."
@@ -143,10 +157,19 @@ flowchart TD
     F -- Éxito --> H[Detalle: avance, cliente y entrega, productos]
     D -- Nuevo pedido --> N["/pedidos/nuevo"]
     H -- "Editar pedido (Pendiente)" --> ED["/pedidos/:id/editar"]
-    H -- "Registrar pago (Surtido o En reparto)" --> P["Modal: efectivo, tarjeta u observaciones"]
-    P -- Registrar pago --> P1[GET + PUT con Estatus 4, MetodoPago, FechaEntrega de hoy y observaciones si cambiaron]
-    P1 -- Éxito --> P2["Pago registrado. El pedido #id quedó Entregado."] --> H
-    P1 -- "Ya no está en Surtido ni En reparto, 400 o 409" --> P3[Mensaje y recarga del pedido] --> H
+    H -- "Registrar pago (Surtido o En reparto)" --> P["Modal: efectivo, tarjeta, comprobante y observaciones"]
+    P -- Registrar pago --> P1[GET /api/pedidos/:id]
+    P1 -- "Observaciones cambiadas" --> P4[PUT con el mismo Estatus y las observaciones]
+    P1 -- "Sin cambios" --> P5
+    P4 --> P5{"¿Hay foto?"}
+    P5 -- Sí --> P6["POST /api/archivos (multipart, campo archivo)"]
+    P6 -- Falla --> P7[Aviso; el pago no se registra] --> P
+    P6 -- IdComprobante --> P8
+    P5 -- No --> P8[POST /api/pagos-pedidos-app]
+    P8 -- Éxito --> P2["Pago registrado. El pedido #id quedó Entregado."] --> H
+    P1 -- "Ya no está en Surtido ni En reparto" --> P3[Mensaje y recarga del pedido] --> H
+    P4 -- "400 o 409" --> P3
+    P8 -- "400 o 409" --> P3
 ```
 
 ### 6. Editar pedido (módulo de ventas)
@@ -181,21 +204,22 @@ flowchart TD
 
 ### 7. Reparto (módulo de reparto)
 
-- `RepartoVista.vue` (CU-10, RF-REP-01 y RF-REP-02) es para el perfil `repartidor`, que solo ve esta pantalla (el enrutador lo regresa aquí si intenta otra). Mientras la API no acepte ese perfil, también la ve el administrador, para probarla (`TODO (perfiles)`). Funciona también en el navegador del teléfono. Se actualiza sola cada minuto.
+- `RepartoVista.vue` (CU-10, RF-REP-01 y RF-REP-02) es para el perfil `repartidor`, que solo ve esta pantalla (el enrutador lo regresa aquí si intenta otra). Por ahora también la ve el administrador (`TODO (perfiles)`). Funciona también en el navegador del teléfono. Se actualiza sola cada minuto.
 - **Listos para reparto**: pedidos Surtidos a domicilio, del más antiguo al más reciente, con folio, cliente, sucursal, dirección con "Ver en Maps", teléfono, productos y observaciones; sin importes. Se eligen uno o varios e "Iniciar reparto" los pasa a En reparto (Estatus 3). Antes vuelve a consultar cada uno: si alguno ya no está Surtido, no pasa ninguno y avisa "El pedido #id ya fue tomado por otro repartidor." Quién lo tomó queda en la bitácora.
-- **En reparto**: los que tomó el repartidor de la sesión (según la bitácora). "Registrar entrega" abre la misma ventana de cobro que "Registrar pago" y pregunta "¿Confirma que el pedido #id fue entregado?"; el pedido queda Entregado con su método de pago y la fecha de hoy. "No se entregó" pide el motivo (Cliente ausente, Dirección incorrecta, Cliente rechazó el pedido u Otro) y observaciones opcionales, y regresa el pedido a Surtido (Estatus 2) con el motivo; Reportes lo cuenta como entrega no realizada.
+- **En reparto**: los que tomó el repartidor de la sesión (según la bitácora). "Registrar entrega" abre la misma ventana de cobro que "Registrar pago" (con comprobante opcional) y pregunta "¿Confirma que el pedido #id fue entregado?"; se registra con el mismo flujo (`POST /api/pagos-pedidos-app`) y el pedido queda Entregado. "No se entregó" pide el motivo (Cliente ausente, Dirección incorrecta, Cliente rechazó el pedido u Otro) y observaciones opcionales, y regresa el pedido a Surtido (Estatus 2) con el motivo en `MotivoEvento`; Reportes lo cuenta como entrega no realizada.
+- Los pedidos se piden con `GET /api/pedidos?incluirEventos=true`, para saber por la bitácora quién tomó cada uno. Los motivos de los eventos se leen siempre de `Motivo`.
 - Sin conexión: "El cambio no se guardó por falta de conexión. Intente nuevamente."
 
 ```mermaid
 flowchart TD
-    A[Reparto] --> B[GET /api/pedidos?incluirEventos=1]
+    A[Reparto] --> B[GET /api/pedidos?incluirEventos=true]
     B -- Error --> C[No fue posible cargar los pedidos · Reintentar] --> B
     B -- Éxito --> D[Listos para reparto + En reparto]
     D -- Elegir y Iniciar reparto --> E[GET de cada uno]
     E -- "Alguno ya no está Surtido" --> F[El pedido #id ya fue tomado por otro repartidor] --> B
     E -- Todos Surtidos --> G[PUT con Estatus 3] --> B
-    D -- Registrar entrega --> H[Cobro + ¿Confirma que el pedido #id fue entregado?] --> I[PUT con Estatus 4, MetodoPago y FechaEntrega] --> B
-    D -- No se entregó --> J[Motivo obligatorio] --> K[PUT con Estatus 2 y Motivo] --> B
+    D -- Registrar entrega --> H[Cobro + ¿Confirma que el pedido #id fue entregado?] --> I["PUT de observaciones (si cambiaron), POST /api/archivos (si hay foto) y POST /api/pagos-pedidos-app"] --> B
+    D -- No se entregó --> J[Motivo obligatorio] --> K[PUT con Estatus 2 y MotivoEvento] --> B
 ```
 
 ## Relación con los módulos

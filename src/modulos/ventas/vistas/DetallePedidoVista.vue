@@ -28,6 +28,7 @@ import {
 } from '@/modulos/ventas/controladores/formatosPedido'
 import type { PagoEntrega } from '@/modulos/ventas/controladores/pagoEntrega'
 import {
+  MENSAJE_SIN_PERMISO,
   perfilPuedeCancelar,
   perfilPuedeEditar,
   perfilPuedeRegistrarPago,
@@ -206,6 +207,16 @@ async function alFallarCambio(
   }
   if (errorPedidos?.motivo === 'conexion') {
     avisar(mensajes.sinConexion, 'error')
+    return
+  }
+  // Falló la foto del comprobante: el pago no se registró; la ventana sigue abierta para reintentar.
+  if (errorPedidos?.motivo === 'comprobante') {
+    avisar(errorPedidos.message, 'error')
+    return
+  }
+  if (errorPedidos?.motivo === 'sin_permiso') {
+    cerrarVentana()
+    avisar(errorPedidos.mensajeApi || MENSAJE_SIN_PERMISO, 'error')
     return
   }
   if (errorPedidos?.motivo === 'datos_invalidos') {

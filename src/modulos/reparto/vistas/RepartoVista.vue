@@ -140,6 +140,11 @@ async function alFallarCambio(error: unknown, mensajeError: string) {
     avisar(MENSAJES.sinConexion, 'error')
     return
   }
+  // Falló la foto del comprobante: el pago no se registró; la ventana sigue abierta para reintentar.
+  if (errorPedidos?.motivo === 'comprobante') {
+    avisar(errorPedidos.message, 'error')
+    return
+  }
   if (errorPedidos?.motivo === 'sin_permiso') {
     cerrarVentanas()
     avisar(errorPedidos.mensajeApi || MENSAJE_SIN_PERMISO, 'error')

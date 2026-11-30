@@ -69,9 +69,23 @@ export function obtenerNombreUsuario(): string | null {
 
 // <-- NUEVAS FUNCIONES PARA LOS ROLES Y EL MENÚ -->
 
+/**
+ * Rol de la sesión en minúsculas ('Administrador' y 'ADMINISTRADOR' cuentan igual). Las cuentas
+ * viejas de la asesora de ventas llegan como 'empleado'; es un alias de 'asesorventas', así que se
+ * regresa ese nombre para que el resto de la web use uno solo. Sin rol guardado regresa '' (un rol
+ * desconocido no recibe ningún permiso).
+ */
 export function obtenerRolUsuario(): string {
-  // Convertimos a minúsculas para que 'Administrador' o 'ADMIN' funcionen igual
-  return (localStorage.getItem('rolUsuario') || 'administrador').toLowerCase()
+  const rol = (localStorage.getItem('rolUsuario') ?? '').trim().toLowerCase()
+  return rol === 'empleado' ? 'asesorventas' : rol
+}
+
+/** Roles que la web conoce (ya normalizados por obtenerRolUsuario()). */
+const ROLES_CONOCIDOS = ['administrador', 'asesorventas', 'repartidor', 'cliente', 'reporte', 'reportes']
+
+/** false si la API mandó un tipo de usuario que la web no reconoce: ese solo ve Inicio. */
+export function esRolReconocido(): boolean {
+  return ROLES_CONOCIDOS.includes(obtenerRolUsuario())
 }
 
 export function esRolReportes(): boolean {
@@ -116,7 +130,7 @@ export function obtenerMenuNavegacion(): ItemNavegacion[] {
   }
 
   if (rol === 'administrador') {
-    // TODO (perfiles): Reparto va aquí solo para probarlo con la API real; según la Tabla 2 es del
+    // TODO (perfiles): el administrador conserva Reparto mientras se prueba; según la Tabla 2 es del
     // perfil repartidor (ver permisosPedidos.ts).
     const [inicio, pedidos, ...resto] = menuCompleto
     return [inicio!, pedidos!, { etiqueta: 'Reparto', icono: 'camion', ruta: '/reparto' }, ...resto]
@@ -126,7 +140,7 @@ export function obtenerMenuNavegacion(): ItemNavegacion[] {
     return menuCompleto.filter(item => ['Inicio', 'Pedidos'].includes(item.etiqueta))
   }
 
-  if (rol === 'empleado') {
+  if (rol === 'asesorventas') {
     return menuCompleto.filter(item => ['Inicio', 'Pedidos', 'Clientes', 'Reportes'].includes(item.etiqueta))
   }
 
@@ -134,8 +148,8 @@ export function obtenerMenuNavegacion(): ItemNavegacion[] {
     return menuCompleto.filter(item => ['Reportes'].includes(item.etiqueta))
   }
 
-  // Si es administrador, retorna todo
-  return menuCompleto
+  // Rol que la web no reconoce: solo Inicio, nada del administrador.
+  return menuCompleto.filter(item => item.etiqueta === 'Inicio')
 }
 
 export function cerrarSesion(): void {
