@@ -3,7 +3,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import InicioSesionVista from '@/modulos/autenticacion/vistas/InicioSesionVista.vue'
 import PanelVue from '@/modulos/principal/vistas/PanelVue.vue'
 import UsuariosVista from '@/modulos/administracion/vistas/UsuariosVista.vue'
-import { esRolRepartidor, esRolReportes, haySesion, obtenerIdUsuarioSesion,
+import { esRolReconocido, esRolRepartidor, esRolReportes, haySesion, obtenerIdUsuarioSesion,
   obtenerRolUsuario, } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 import ClientesVista from '@/modulos/administracion/vistas/ClientesVista.vue'
 import DetalleClienteVista from '@/modulos/administracion/vistas/DetalleClienteVista.vue'
@@ -108,6 +108,11 @@ enrutador.beforeEach((destino) => {
   if (destino.path === '/inicio-sesion' && haySesion()) {
     if (esRolReportes()) return '/reportes'
     return esRolRepartidor() ? '/reparto' : '/panel'
+  }
+
+  // Un tipo de usuario que la web no reconoce solo ve Inicio (igual que su menú).
+  if (haySesion() && !esRolReconocido() && destino.name !== 'panel') {
+    return '/panel'
   }
 
   // CU-05: solo la asesora y el cliente registran pedidos (Tabla 2); a los demás se les regresa a Pedidos.

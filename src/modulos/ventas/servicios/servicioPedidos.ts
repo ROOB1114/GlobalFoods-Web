@@ -16,8 +16,13 @@ import {
   reemplazarNotas,
 } from '@/modulos/ventas/controladores/observacionesPedido'
 import {
-  MENSAJE_MIXTO_PENDIENTE,
-  metodoPagoDelPedido,
+  COMPROBANTE_DISPONIBLE,
+  ErrorComprobante,
+  MENSAJE_MIXTO_NO_DISPONIBLE,
+  PAGO_MIXTO_DISPONIBLE,
+  TIPO_PAGO,
+  comprobanteListo,
+  prepararComprobante,
   type PagoEntrega,
 } from '@/modulos/ventas/controladores/pagoEntrega'
 import { esSucursalRecoleccion, modalidadDePedido } from '@/modulos/ventas/controladores/puntoRecoleccion'
@@ -35,6 +40,8 @@ const URL_API = import.meta.env.VITE_API_URL || 'http://localhost:3000'
 
 /** Si la API no responde en este tiempo, se cancela la petición. */
 const LIMITE_ESPERA_MS = 10_000
+/** La foto del comprobante (hasta 2 MB) puede tardar más en subir desde el celular. */
+const LIMITE_ESPERA_ARCHIVO_MS = 30_000
 
 /** Cuerpo de POST /api/pedidos. */
 interface PedidoAPI {
@@ -127,17 +134,32 @@ interface CambiosPedidoAPI
   > {
   /** Nueva fecha de entrega (aaaammdd); va con el nombre con que la regresó el GET. */
   entrega?: number
-  /** Motivo de la cancelación o de la entrega no realizada; va en CAMPO_MOTIVO_API. */
-  motivo?: string
+  /** Motivo de la cancelación o de la entrega no realizada, con el campo en que va. */
+  motivo?: { campo: CampoMotivoAPI; texto: string }
 }
 
-/**
- * Campo del PUT /api/pedidos/:id con el motivo de una cancelación o de una entrega no realizada.
- * La API lo guarda en la bitácora del pedido (PedidosEventosAppVentas, columna Motivo), de donde
- * lo leen el historial del detalle y Reportes.
- * TODO: confirmar con César el nombre del campo; si es otro, se cambia solo aquí.
- */
-const CAMPO_MOTIVO_API = 'Motivo'
+// Campos del PUT /api/pedidos/:id con un motivo. La API lo guarda en la bitácora del pedido
+// (PedidosEventosAppVentas, columna Motivo); al leer los eventos llega siempre como evento.Motivo.
+
+/** Cancelación (Estatus 5): obligatorio. */
+const CAMPO_MOTIVO_CANCELACION = 'MotivoCancelacion'
+/** Entrega no realizada (En reparto → Surtido, Estatus 2). */
+const CAMPO_MOTIVO_ENTREGA_NO_REALIZADA = 'MotivoEvento'
+
+type CampoMotivoAPI = typeof CAMPO_MOTIVO_CANCELACION | typeof CAMPO_MOTIVO_ENTREGA_NO_REALIZADA
+
+/** Cuerpo de POST /api/pagos-pedidos-app. El usuario lo toma la API del token. */
+interface PagoPedidoAPI {
+  IdPedido: number
+  /** 1 efectivo, 2 tarjeta o transferencia, 3 mixto. */
+  TipoPago: 1 | 2 | 3
+  MontoEfectivo: number
+  MontoTarjeta: number
+  /** aaaammdd */
+  FechaPago: number
+  /** Solo si se subió una foto. */
+  IdComprobante?: number
+}
 
 export type MotivoErrorPedidos =
   | 'sesion'
@@ -145,6 +167,8 @@ export type MotivoErrorPedidos =
   | 'conexion'
   | 'no_encontrado'
   | 'datos_invalidos'
+  /** No se pudo preparar o subir la foto del comprobante; el pago no se registró. */
+  | 'comprobante'
   | 'api'
 
 export class ErrorPedidos extends Error {
@@ -165,28 +189,34 @@ function mensajeDeError(datos: unknown): string {
   return datos && typeof datos === 'object' && 'error' in datos && typeof datos.error === 'string' ? datos.error : ''
 }
 
+/**
+ * Petición a la API. El cuerpo va como JSON, salvo un FormData, que va como multipart/form-data
+ * (el navegador pone el Content-Type con su boundary).
+ */
 async function solicitar(
   ruta: string,
   accion: string,
   envio?: { metodo: 'POST' | 'PUT'; cuerpo: unknown },
+  limiteEsperaMs = LIMITE_ESPERA_MS,
 ): Promise<unknown> {
   const token = obtenerToken()
   if (!token) {
     throw new ErrorPedidos('sesion', 'La sesión no está activa. Inicia sesión nuevamente.')
   }
 
+  const esFormulario = envio?.cuerpo instanceof FormData
   const encabezados: Record<string, string> = { Authorization: `Bearer ${token}` }
-  if (envio) encabezados['Content-Type'] = 'application/json'
+  if (envio && !esFormulario) encabezados['Content-Type'] = 'application/json'
 
   const controlador = new AbortController()
-  const temporizador = setTimeout(() => controlador.abort(), LIMITE_ESPERA_MS)
+  const temporizador = setTimeout(() => controlador.abort(), limiteEsperaMs)
 
   let respuestaHttp: Response
   try {
     respuestaHttp = await fetch(`${URL_API.replace(/\/$/, '')}${ruta}`, {
       method: envio?.metodo ?? 'GET',
       headers: encabezados,
-      body: envio ? JSON.stringify(envio.cuerpo) : undefined,
+      body: envio ? (esFormulario ? (envio.cuerpo as FormData) : JSON.stringify(envio.cuerpo)) : undefined,
       signal: controlador.signal,
     })
   } catch {
@@ -291,7 +321,7 @@ function nombreCampoFechaEntrega(pedido: PedidoConsultadoAPI): CampoFechaEntrega
 function cuerpoActualizacion(actual: PedidoConsultadoAPI, cambios: CambiosPedidoAPI): PedidoActualizadoAPI {
   const { entrega, motivo, ...campos } = cambios
   return {
-    ...(motivo === undefined ? {} : { [CAMPO_MOTIVO_API]: motivo }),
+    ...(motivo === undefined ? {} : { [motivo.campo]: motivo.texto }),
     IdCliente: actual.IdCliente,
     IdSucursal: idSucursalParaApi(aNumero(actual.IdSucursal)),
     Fecha: actual.Fecha,
@@ -407,11 +437,11 @@ function modalidadDeConsultado(pedido: PedidoConsultadoAPI) {
 
 /**
  * Cancela un pedido Creado o Surtido (CU-07): lo vuelve a mandar tal como está, con Estatus 5 y el
- * motivo (va a la bitácora del pedido). Primero lo consulta, para reenviar sus datos actuales sin
- * tocarlos y para no cancelar uno que ya cambió de estado.
+ * motivo en MotivoCancelacion (obligatorio; va a la bitácora del pedido). Primero lo consulta, para
+ * reenviar sus datos actuales sin tocarlos y para no cancelar uno que ya cambió de estado.
  *
  *   GET /api/pedidos/:id                → el pedido actual
- *   PUT /api/pedidos/:id                → el mismo pedido con Estatus 5 y el motivo
+ *   PUT /api/pedidos/:id                → el mismo pedido con Estatus 5 y MotivoCancelacion
  *
  * Si ya no se puede cancelar, lanza ErrorPedidos "datos_invalidos" con el mensaje para la vista.
  */
@@ -425,7 +455,10 @@ export async function cancelarPedido(id: number, motivo: string): Promise<void> 
 
   await solicitar(rutaPedido(id), 'cancelar el pedido', {
     metodo: 'PUT',
-    cuerpo: cuerpoActualizacion(actual, { Estatus: ESTATUS.cancelado, motivo }),
+    cuerpo: cuerpoActualizacion(actual, {
+      Estatus: ESTATUS.cancelado,
+      motivo: { campo: CAMPO_MOTIVO_CANCELACION, texto: motivo },
+    }),
   })
 }
 
@@ -489,7 +522,7 @@ export async function iniciarReparto(ids: number[]): Promise<ResultadoInicioRepa
  * se cancele. El motivo queda en la bitácora y Reportes lo cuenta como entrega no realizada.
  *
  *   GET /api/pedidos/:id                → el pedido actual
- *   PUT /api/pedidos/:id                → el mismo pedido con Estatus 2 y el motivo
+ *   PUT /api/pedidos/:id                → el mismo pedido con Estatus 2 y MotivoEvento
  */
 export async function registrarEntregaNoRealizada(id: number, motivo: string): Promise<void> {
   const actual = await consultarPedido(id)
@@ -501,18 +534,78 @@ export async function registrarEntregaNoRealizada(id: number, motivo: string): P
 
   await solicitar(rutaPedido(id), 'registrar la entrega no realizada', {
     metodo: 'PUT',
-    cuerpo: cuerpoActualizacion(actual, { Estatus: ESTATUS.surtido, motivo }),
+    cuerpo: cuerpoActualizacion(actual, {
+      Estatus: ESTATUS.surtido,
+      motivo: { campo: CAMPO_MOTIVO_ENTREGA_NO_REALIZADA, texto: motivo },
+    }),
   })
 }
 
+/**
+ * Sube la foto del comprobante y regresa su IdComprobante. Si no se pudo subir, lanza
+ * ErrorPedidos "comprobante" (o "sesion" / "sin_permiso") para que no se registre el pago.
+ *
+ *   POST /api/archivos   multipart/form-data, campo "archivo" (JPEG de hasta 2 MiB)
+ */
+async function subirComprobante(comprobante: File): Promise<number> {
+  const NO_SE_REGISTRO = 'El pago no se registró; intente de nuevo o quite la foto.'
+
+  let foto: File
+  try {
+    foto = comprobanteListo(comprobante) ? comprobante : await prepararComprobante(comprobante)
+  } catch (error) {
+    const mensaje = error instanceof ErrorComprobante ? error.message : 'No se pudo preparar la foto del comprobante.'
+    throw new ErrorPedidos('comprobante', `${mensaje} ${NO_SE_REGISTRO}`)
+  }
+
+  const formulario = new FormData()
+  formulario.append('archivo', foto, foto.name)
+
+  let datos: unknown
+  try {
+    datos = await solicitar(
+      '/api/archivos',
+      'subir el comprobante',
+      { metodo: 'POST', cuerpo: formulario },
+      LIMITE_ESPERA_ARCHIVO_MS,
+    )
+  } catch (error) {
+    if (error instanceof ErrorPedidos && (error.motivo === 'sesion' || error.motivo === 'sin_permiso')) throw error
+    const causa =
+      error instanceof ErrorPedidos && error.motivo === 'conexion'
+        ? 'No se pudo subir el comprobante por falta de conexión.'
+        : `No se pudo subir el comprobante${error instanceof ErrorPedidos && error.mensajeApi ? `: ${error.mensajeApi}` : '.'}`
+    throw new ErrorPedidos('comprobante', `${causa} ${NO_SE_REGISTRO}`)
+  }
+
+  const idComprobante =
+    datos && typeof datos === 'object' && 'IdComprobante' in datos ? Number(datos.IdComprobante) : Number.NaN
+  if (!Number.isSafeInteger(idComprobante) || idComprobante <= 0) {
+    throw new ErrorPedidos('comprobante', `La API no regresó el comprobante subido. ${NO_SE_REGISTRO}`)
+  }
+  return idComprobante
+}
+
+/**
+ * Registra el pago de un pedido (CU-11) o la entrega con su cobro (CU-10). El pedido queda
+ * Entregado.
+ *
+ *   GET  /api/pedidos/:id          → el pedido actual (se valida que se pueda cobrar)
+ *   PUT  /api/pedidos/:id          → solo si cambiaron las observaciones; mismo Estatus
+ *   POST /api/archivos             → solo si hay comprobante; regresa IdComprobante
+ *   POST /api/pagos-pedidos-app    → registra el pago y deja el pedido Entregado
+ *
+ * Si la API rechaza el PUT de las observaciones o falla la subida de la foto, el pago no se
+ * registra. Los errores salen como ErrorPedidos: "comprobante" si falló la foto.
+ */
 export async function registrarPago(
   id: number,
   pago: PagoEntrega,
   notas: string | null = null,
   comprobante: File | null = null,
 ): Promise<void> {
-  const metodoPago = metodoPagoDelPedido(pago.tipo)
-  if (metodoPago === null) throw rechazo(MENSAJE_MIXTO_PENDIENTE)
+  if (pago.tipo === TIPO_PAGO.pendiente) throw rechazo('Escriba cuánto se cobró antes de registrar el pago.')
+  if (pago.tipo === TIPO_PAGO.mixto && !PAGO_MIXTO_DISPONIBLE) throw rechazo(MENSAJE_MIXTO_NO_DISPONIBLE)
 
   const actual = await consultarPedido(id)
 
@@ -525,15 +618,33 @@ export async function registrarPago(
     )
   }
 
-  await solicitar(rutaPedido(id), 'registrar el pago', {
-    metodo: 'PUT',
-    cuerpo: cuerpoActualizacion(actual, {
-      Estatus: ESTATUS.completado,
-      MetodoPago: metodoPago,
-      entrega: fechaHoyEntero(),
-      ...(notas === null ? {} : { Observaciones: reemplazarNotas(actual.Observaciones ?? null, notas) }),
-    }),
-  })
+  // Los montos deben sumar el total que el pedido tiene ahora (pudo cambiar con la ventana abierta).
+  const centavos = (valor: number) => Math.round(valor * 100)
+  if (centavos(pago.efectivo) + centavos(pago.tarjeta) !== centavos(aNumero(actual.Total))) {
+    throw rechazo('El total del pedido cambió; revise los montos y registre el pago de nuevo.')
+  }
+
+  if (notas !== null) {
+    await solicitar(rutaPedido(id), 'guardar las observaciones', {
+      metodo: 'PUT',
+      cuerpo: cuerpoActualizacion(actual, {
+        Observaciones: reemplazarNotas(actual.Observaciones ?? null, notas),
+      }),
+    })
+  }
+
+  const idComprobante = comprobante && COMPROBANTE_DISPONIBLE ? await subirComprobante(comprobante) : null
+
+  const cuerpo: PagoPedidoAPI = {
+    IdPedido: aNumero(actual.Id) || id,
+    TipoPago: pago.tipo,
+    MontoEfectivo: pago.tipo === TIPO_PAGO.tarjeta ? 0 : pago.efectivo,
+    MontoTarjeta: pago.tipo === TIPO_PAGO.efectivo ? 0 : pago.tarjeta,
+    FechaPago: fechaHoyEntero(),
+    ...(idComprobante === null ? {} : { IdComprobante: idComprobante }),
+  }
+
+  await solicitar('/api/pagos-pedidos-app', 'registrar el pago', { metodo: 'POST', cuerpo })
 }
 
 export async function actualizarPedido(id: number, datos: DatosRegistroPedido): Promise<void> {
@@ -571,7 +682,7 @@ export async function obtenerPedidos(
   } else {
     const parametros = new URLSearchParams()
     if (idCliente !== undefined) parametros.set('idCliente', String(idCliente))
-    if (incluirEventos) parametros.set('incluirEventos', '1')
+    if (incluirEventos) parametros.set('incluirEventos', 'true')
     const consulta = parametros.toString()
     if (consulta) ruta = `/api/pedidos?${consulta}`
   }

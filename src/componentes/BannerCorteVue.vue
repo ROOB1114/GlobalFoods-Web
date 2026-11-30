@@ -11,7 +11,7 @@ import {
 import { obtenerRolUsuario } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 import { formatearMoneda } from '@/modulos/ventas/controladores/formatosPedido'
 
-const esEmpleado = obtenerRolUsuario() === 'empleado'
+const esEmpleado = obtenerRolUsuario() === 'asesorventas'
 const ordenPendiente = ref<OrdenCorte | null>(null)
 const codigoConfirmacion = ref('')
 const confirmando = ref(false)

@@ -6,8 +6,9 @@ import { obtenerRolUsuario } from '@/modulos/autenticacion/servicios/servicioAut
 //
 // Perfiles de la web y actores del documento:
 //   'administrador' → Personal administrativo
-//   'empleado'      → Asesora de ventas (así se llama ese tipo de usuario en la API)
-//   'repartidor'    → Repartidor / chofer (tipo nuevo; pendiente de que la API lo acepte)
+//   'asesorventas'  → Asesora de ventas (las cuentas viejas llegan como 'empleado';
+//                     obtenerRolUsuario() lo convierte a 'asesorventas')
+//   'repartidor'    → Repartidor / chofer
 //   'cliente'       → Cliente
 // Personal de almacén no tiene perfil en la web: los CU-08 y CU-09 son del sistema interno.
 //
@@ -15,21 +16,20 @@ import { obtenerRolUsuario } from '@/modulos/autenticacion/servicios/servicioAut
 // prueba; al final se decide si se le quitan las que la Tabla 2 no le da (CU-05, CU-06, CU-10, CU-11).
 
 /** CU-05 Registrar pedido: la asesora y el cliente (este solo los suyos). */
-const PERFILES_QUE_REGISTRAN_PEDIDOS = ['empleado', 'cliente', 'administrador']
+const PERFILES_QUE_REGISTRAN_PEDIDOS = ['asesorventas', 'cliente', 'administrador']
 
 /** CU-06 Modificar pedido: la asesora. */
-const PERFILES_QUE_EDITAN = ['empleado', 'administrador']
+const PERFILES_QUE_EDITAN = ['asesorventas', 'administrador']
 
 /** CU-07 Cancelar pedido: la asesora y el personal administrativo. */
-const PERFILES_QUE_CANCELAN = ['empleado', 'administrador']
+const PERFILES_QUE_CANCELAN = ['asesorventas', 'administrador']
 
 /** CU-11 Registrar cierre comercial (en la web, "Registrar pago"): la asesora. */
-const PERFILES_QUE_REGISTRAN_PAGO = ['empleado', 'administrador']
+const PERFILES_QUE_REGISTRAN_PAGO = ['asesorventas', 'administrador']
 
 /**
  * CU-10 Registrar reparto y entrega: el repartidor (RN-08). Toma pedidos Surtidos a domicilio, los
- * pasa a En reparto y registra la entrega o la entrega no realizada. El perfil repartidor todavía
- * no existe en la API; mientras, se prueba con el administrador.
+ * pasa a En reparto y registra la entrega o la entrega no realizada.
  */
 const PERFILES_QUE_REPARTEN = ['repartidor', 'administrador']
 
