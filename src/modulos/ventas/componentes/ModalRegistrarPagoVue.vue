@@ -14,6 +14,8 @@ export interface Props {
    * registra la entrega con su cobro (CU-10 pasos 7–10); pide confirmar que se entregó.
    */
   modo?: 'pago' | 'entrega'
+  /** El pedido ya está Entregado y todavía no tiene pago (cierre comercial de la asesora, CU-11). */
+  yaEntregado?: boolean
 }
 </script>
 
@@ -25,6 +27,8 @@ export interface Props {
 // Debajo va el comprobante de entrega (foto del recibo firmado; opcional). Al elegirla se convierte
 // a JPEG de hasta 2 MB, que es lo que acepta la API (ver pagoEntrega.ts). También se pueden editar
 // las observaciones (p. ej. para anotar una entrega parcial); estas solo se mandan si cambiaron.
+// Debajo de los montos va la referencia (RN-12): obligatoria si se cobró algo con tarjeta o
+// transferencia; opcional si todo fue en efectivo.
 // Al abrir, el efectivo trae el total completo y el foco va a ese campo.
 
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -38,6 +42,7 @@ import {
   ETIQUETAS_TIPO_PAGO,
   ErrorComprobante,
   MAXIMO_COMPROBANTE_MB,
+  MAXIMO_REFERENCIA,
   MENSAJE_COMPROBANTE_ILEGIBLE,
   MENSAJE_MIXTO_NO_DISPONIBLE,
   PAGO_MIXTO_DISPONIBLE,
@@ -45,6 +50,7 @@ import {
   limpiarMonto,
   montoParaCampo,
   prepararComprobante,
+  referenciaObligatoria,
   restanteParaTarjeta,
   revisarComprobante,
   revisarPago,
@@ -57,6 +63,7 @@ const props = withDefaults(defineProps<Props>(), {
   notas: '',
   enviando: false,
   modo: 'pago',
+  yaEntregado: false,
 })
 
 const esEntrega = computed(() => props.modo === 'entrega')
@@ -67,11 +74,17 @@ const emit = defineEmits<{
   (e: 'confirmar', pago: PagoEntrega, notas: string | null, comprobante: File | null): void
 }>()
 
-const AVISO = 'El pago se registrará con fecha de hoy y el pedido quedará como Entregado.'
+const aviso = computed(() =>
+  props.yaEntregado
+    ? 'Se registrará el pago; el pedido ya está Entregado.'
+    : 'El pago se registrará con fecha de hoy y el pedido quedará como Entregado.',
+)
 
 const ID_EFECTIVO = 'pago-efectivo'
 const ID_TARJETA = 'pago-tarjeta'
 const ID_ESTADO = 'pago-estado'
+const ID_REFERENCIA = 'pago-referencia'
+const ID_REFERENCIA_ERROR = `${ID_REFERENCIA}-error`
 const ID_NOTAS = 'pago-observaciones'
 const ID_CONTADOR = `${ID_NOTAS}-contador`
 const ID_COMPROBANTE = 'pago-comprobante'
@@ -80,6 +93,7 @@ const ID_COMPROBANTE_ERROR = `${ID_COMPROBANTE}-error`
 
 const efectivo = ref('')
 const tarjeta = ref('')
+const referencia = ref('')
 const notas = ref('')
 /** Se muestra el error de los montos hasta que se intenta registrar. */
 const intentoRegistrar = ref(false)
@@ -164,14 +178,21 @@ watch(
     quitarComprobante()
     efectivo.value = montoParaCampo(props.total)
     tarjeta.value = montoParaCampo(0)
+    referencia.value = ''
     notas.value = props.notas.slice(0, MAXIMO_OBSERVACIONES)
     intentoRegistrar.value = false
   },
 )
 
-const revision = computed(() => revisarPago(props.total, efectivo.value, tarjeta.value))
-const mixtoNoDisponible = computed(() => revision.value.pago?.tipo === TIPO_PAGO.mixto && !PAGO_MIXTO_DISPONIBLE)
+const revision = computed(() => revisarPago(props.total, efectivo.value, tarjeta.value, referencia.value))
+const mixtoNoDisponible = computed(() => revision.value.tipo === TIPO_PAGO.mixto && !PAGO_MIXTO_DISPONIBLE)
 const mostrarError = computed(() => !!revision.value.error && intentoRegistrar.value)
+const mostrarErrorReferencia = computed(() => !!revision.value.errorReferencia && intentoRegistrar.value)
+/** Con algo en tarjeta o transferencia la referencia es obligatoria; si no, opcional. */
+const referenciaRequerida = computed(() => {
+  const monto = Number(tarjeta.value.trim().replace(/.$/, ''))
+  return Number.isFinite(monto) && referenciaObligatoria(monto)
+})
 
 function alEscribirEfectivo(evento: Event) {
   const texto = limpiarMonto((evento.target as HTMLInputElement).value)
@@ -196,7 +217,7 @@ async function registrar() {
   const pago = revision.value.pago
   if (!pago) {
     await nextTick()
-    document.getElementById(ID_EFECTIVO)?.focus()
+    document.getElementById(revision.value.error ? ID_EFECTIVO : ID_REFERENCIA)?.focus()
     return
   }
   if (mixtoNoDisponible.value || preparandoComprobante.value) return
@@ -268,14 +289,14 @@ async function registrar() {
           :id="ID_ESTADO"
           class="pago__estado"
           :class="{
-            'pago__estado--ok': !!revision.pago,
+            'pago__estado--ok': !revision.error,
             'pago__estado--error': mostrarError,
           }"
           aria-live="polite"
         >
-          <template v-if="revision.pago">
+          <template v-if="!revision.error">
             <IconoVue nombre="check" :tamano="16" />
-            Cuadra con el total · Pago: {{ ETIQUETAS_TIPO_PAGO[revision.pago.tipo] }}
+            Cuadra con el total · Pago: {{ ETIQUETAS_TIPO_PAGO[revision.tipo] }}
           </template>
           <template v-else>{{ revision.error }}</template>
         </p>
@@ -285,6 +306,30 @@ async function registrar() {
           {{ MENSAJE_MIXTO_NO_DISPONIBLE }}
         </p>
       </fieldset>
+
+      <div class="referencia">
+        <label class="notas__etiqueta" :for="ID_REFERENCIA">
+          Referencia
+          <span class="notas__opcional">{{ referenciaRequerida ? '(obligatoria con tarjeta o transferencia)' : '(opcional)' }}</span>
+        </label>
+        <input
+          :id="ID_REFERENCIA"
+          v-model="referencia"
+          class="referencia__entrada"
+          :class="{ 'referencia__entrada--con-error': mostrarErrorReferencia }"
+          type="text"
+          autocomplete="off"
+          :maxlength="MAXIMO_REFERENCIA"
+          :disabled="enviando"
+          :required="referenciaRequerida"
+          :aria-invalid="mostrarErrorReferencia ? true : undefined"
+          :aria-describedby="mostrarErrorReferencia ? ID_REFERENCIA_ERROR : undefined"
+          placeholder="Folio o número de autorización"
+        />
+        <p v-if="mostrarErrorReferencia" :id="ID_REFERENCIA_ERROR" class="referencia__error" role="alert">
+          {{ revision.errorReferencia }}
+        </p>
+      </div>
 
       <div v-if="COMPROBANTE_DISPONIBLE" class="comprobante">
         <p :id="ID_COMPROBANTE" class="comprobante__titulo">
@@ -379,7 +424,7 @@ async function registrar() {
 
       <p class="pago__aviso" role="note">
         <IconoVue nombre="calendario" :tamano="18" />
-        {{ AVISO }}
+        {{ aviso }}
       </p>
 
       <p v-if="esEntrega" class="pago__pregunta">¿Confirma que el pedido {{ folio }} fue entregado?</p>
@@ -539,6 +584,51 @@ async function registrar() {
   color: var(--gf-preparacion-fg);
   font-size: 13px;
   font-weight: 600;
+}
+
+.referencia {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.referencia__entrada {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--gf-borde);
+  border-radius: 8px;
+  background: var(--gf-campo-fondo);
+  color: var(--gf-texto);
+  font: inherit;
+  font-size: 15px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.referencia__entrada::placeholder {
+  color: var(--gf-texto-tenue);
+  opacity: 0.8;
+}
+
+.referencia__entrada:focus {
+  border-color: var(--gf-secundario);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gf-secundario) 22%, transparent);
+}
+
+.referencia__entrada:disabled {
+  opacity: 0.6;
+}
+
+.referencia__entrada--con-error {
+  border-color: var(--gf-cancelado-punto);
+}
+
+.referencia__error {
+  color: var(--gf-cancelado-punto);
+  font-size: 13px;
 }
 
 .comprobante {
