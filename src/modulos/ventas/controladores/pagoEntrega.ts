@@ -6,7 +6,8 @@ import { formatearMoneda } from '@/modulos/ventas/controladores/formatosPedido'
 //
 // Se guarda con POST /api/pagos-pedidos-app (ver registrarPago() en servicioPedidos). TipoPago:
 // 1 efectivo, 2 tarjeta o transferencia, 3 mixto. 0 (pendiente) solo existe en la web mientras
-// los montos no cuadran; nunca se manda.
+// los montos no cuadran; nunca se manda. Si se cobró algo con tarjeta o transferencia, la
+// referencia es obligatoria (RN-12) y va en ReferenciasPago.
 
 export const TIPO_PAGO = {
   pendiente: 0,
@@ -35,12 +36,33 @@ export interface PagoEntrega {
   efectivo: number
   tarjeta: number
   tipo: TipoPago
+  /** Referencia de la tarjeta o transferencia (RN-12); '' si no se escribió. */
+  referencia: string
 }
 
-/** El pago listo para guardar, o el error a mostrar (uno de los dos). */
+/**
+ * El pago listo para guardar, o los errores a mostrar. `error` es el de los montos y
+ * `errorReferencia` el de la referencia; `pago` solo viene si los dos están vacíos.
+ */
 export interface RevisionPago {
   pago: PagoEntrega | null
   error: string
+  errorReferencia: string
+  /** Tipo de pago si los montos cuadran (aunque falte la referencia); si no, pendiente. */
+  tipo: TipoPago
+}
+
+/** Máximo de caracteres de la referencia de pago. */
+export const MAXIMO_REFERENCIA = 100
+
+export const MENSAJE_REFERENCIA_OBLIGATORIA = 'Capture la referencia de la transferencia.'
+
+/**
+ * RN-12 / RF-VEN-01: la referencia es obligatoria si se cobró algo con tarjeta o transferencia
+ * (pago con tarjeta o mixto); en los pagos solo en efectivo es opcional.
+ */
+export function referenciaObligatoria(tarjeta: number): boolean {
+  return aCentavos(tarjeta) > 0
 }
 
 function aCentavos(valor: number): number {
@@ -94,25 +116,42 @@ export function tipoDePago(efectivo: number, tarjeta: number): TipoPago {
   return TIPO_PAGO.pendiente
 }
 
-/** Revisa que los montos sean válidos y que juntos sumen exactamente el total del pedido. */
-export function revisarPago(total: number, textoEfectivo: string, textoTarjeta: string): RevisionPago {
-  const efectivo = leerMonto(textoEfectivo)
-  if (efectivo === null) return { pago: null, error: 'Escriba un monto válido en Efectivo.' }
-  const tarjeta = leerMonto(textoTarjeta)
-  if (tarjeta === null) return { pago: null, error: 'Escriba un monto válido en Tarjeta o transferencia.' }
+/** Revisa los montos: que sean válidos y que juntos sumen exactamente el total. '' si cuadran. */
+function errorDeMontos(total: number, efectivo: number | null, tarjeta: number | null): string {
+  if (efectivo === null) return 'Escriba un monto válido en Efectivo.'
+  if (tarjeta === null) return 'Escriba un monto válido en Tarjeta o transferencia.'
 
   const cobrado = aCentavos(efectivo) + aCentavos(tarjeta)
   const diferencia = aCentavos(total) - cobrado
-  if (cobrado === 0) {
-    return { pago: null, error: 'Escriba cuánto se cobró en efectivo o con tarjeta o transferencia.' }
+  if (cobrado === 0) return 'Escriba cuánto se cobró en efectivo o con tarjeta o transferencia.'
+  if (diferencia > 0) return `Faltan ${formatearMoneda(diferencia / 100)} por asignar a un método de pago.`
+  if (diferencia < 0) return `Los montos suman ${formatearMoneda(-diferencia / 100)} más que el total.`
+  return ''
+}
+
+/**
+ * Revisa que los montos sean válidos y sumen exactamente el total del pedido, y que traiga la
+ * referencia si se cobró algo con tarjeta o transferencia (RN-12).
+ */
+export function revisarPago(
+  total: number,
+  textoEfectivo: string,
+  textoTarjeta: string,
+  textoReferencia = '',
+): RevisionPago {
+  const efectivo = leerMonto(textoEfectivo)
+  const tarjeta = leerMonto(textoTarjeta)
+  const referencia = textoReferencia.trim()
+
+  const error = errorDeMontos(total, efectivo, tarjeta)
+  const errorReferencia =
+    tarjeta !== null && referenciaObligatoria(tarjeta) && referencia === '' ? MENSAJE_REFERENCIA_OBLIGATORIA : ''
+  const tipo = error || efectivo === null || tarjeta === null ? TIPO_PAGO.pendiente : tipoDePago(efectivo, tarjeta)
+
+  if (error || errorReferencia || efectivo === null || tarjeta === null) {
+    return { pago: null, error, errorReferencia, tipo }
   }
-  if (diferencia > 0) {
-    return { pago: null, error: `Faltan ${formatearMoneda(diferencia / 100)} por asignar a un método de pago.` }
-  }
-  if (diferencia < 0) {
-    return { pago: null, error: `Los montos suman ${formatearMoneda(-diferencia / 100)} más que el total.` }
-  }
-  return { pago: { efectivo, tarjeta, tipo: tipoDePago(efectivo, tarjeta) }, error: '' }
+  return { pago: { efectivo, tarjeta, tipo, referencia }, error: '', errorReferencia: '', tipo }
 }
 
 // Comprobante de entrega: foto del recibo firmado por el cliente, como en la app móvil. Es

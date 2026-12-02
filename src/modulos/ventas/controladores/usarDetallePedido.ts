@@ -41,6 +41,10 @@ export interface DetallePedido {
   notas: string | null
   /** "Pendiente", "Efectivo" o "Crédito o transferencia"; null si la API no lo trae. */
   metodoPago: string | null
+  /** MetodoPago tal como llega (0 pendiente); null si la API no lo trae. Decide el cierre de un Entregado. */
+  idMetodoPago: number | null
+  /** Referencia de la tarjeta o transferencia; null si no tiene. */
+  referenciasPago: string | null
   lineas: LineaPedido[]
   eventos: EventoPedido[]
   totalKg: number
@@ -110,6 +114,8 @@ export function usarDetallePedido(id: number, opciones: { alVencerSesion: () => 
       fechaEntrega: actual.fechaEntrega,
       notas: entrega.notas,
       metodoPago: textoMetodoPago(actual.metodoPago),
+      idMetodoPago: actual.metodoPago,
+      referenciasPago: actual.referenciasPago,
       lineas: actual.lineas,
       eventos: [...actual.eventos].sort((a, b) => a.fechaHora.localeCompare(b.fechaHora) || a.id - b.id),
       totalKg: actual.totalKg,

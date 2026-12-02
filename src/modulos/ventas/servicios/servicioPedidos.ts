@@ -7,6 +7,7 @@ import {
   sePuedeIniciarReparto,
   sePuedeRegistrarPago,
   sePuedeRegistrarResultadoEntrega,
+  sinPagoRegistrado,
 } from '@/modulos/ventas/controladores/estadosPedido'
 import { fechaHoyIso } from '@/modulos/ventas/controladores/formatosPedido'
 import { METODO_PAGO } from '@/modulos/ventas/controladores/metodosPago'
@@ -19,10 +20,12 @@ import {
   COMPROBANTE_DISPONIBLE,
   ErrorComprobante,
   MENSAJE_MIXTO_NO_DISPONIBLE,
+  MENSAJE_REFERENCIA_OBLIGATORIA,
   PAGO_MIXTO_DISPONIBLE,
   TIPO_PAGO,
   comprobanteListo,
   prepararComprobante,
+  referenciaObligatoria,
   type PagoEntrega,
 } from '@/modulos/ventas/controladores/pagoEntrega'
 import { esSucursalRecoleccion, modalidadDePedido } from '@/modulos/ventas/controladores/puntoRecoleccion'
@@ -93,6 +96,8 @@ interface PedidoConsultadoAPI {
   Total: number
   Estatus: number
   MetodoPago?: number | null
+  /** Referencia de la tarjeta o transferencia con que se pagó; null si no tiene. */
+  ReferenciasPago?: string | null
   FechaEntrega?: number | null
   fechaEntrega?: number | null
   Observaciones: string | null
@@ -159,6 +164,8 @@ interface PagoPedidoAPI {
   FechaPago: number
   /** Solo si se subió una foto. */
   IdComprobante?: number
+  /** Referencia de la tarjeta o transferencia (RN-12); solo si se escribió. */
+  ReferenciasPago?: string
 }
 
 export type MotivoErrorPedidos =
@@ -169,18 +176,23 @@ export type MotivoErrorPedidos =
   | 'datos_invalidos'
   /** No se pudo preparar o subir la foto del comprobante; el pago no se registró. */
   | 'comprobante'
+  /** El pedido ya tenía pago (409 de POST /api/pagos-pedidos-app): ya cuenta con cierre comercial. */
+  | 'pago_registrado'
   | 'api'
 
 export class ErrorPedidos extends Error {
   readonly motivo: MotivoErrorPedidos
   /** Texto de `{ error }` que mandó la API; vacío si no mandó ninguno. */
   readonly mensajeApi: string
+  /** Código HTTP con que respondió la API; null si no hubo respuesta o el error es de la web. */
+  readonly estadoHttp: number | null
 
-  constructor(motivo: MotivoErrorPedidos, mensaje: string, mensajeApi = '') {
+  constructor(motivo: MotivoErrorPedidos, mensaje: string, mensajeApi = '', estadoHttp: number | null = null) {
     super(mensaje)
     this.name = 'ErrorPedidos'
     this.motivo = motivo
     this.mensajeApi = mensajeApi
+    this.estadoHttp = estadoHttp
   }
 }
 
@@ -245,7 +257,7 @@ async function solicitar(
   }
 
   if (respuestaHttp.status === 400 || respuestaHttp.status === 409) {
-    throw new ErrorPedidos('datos_invalidos', mensajeApi || `No se pudo ${accion}.`, mensajeApi)
+    throw new ErrorPedidos('datos_invalidos', mensajeApi || `No se pudo ${accion}.`, mensajeApi, respuestaHttp.status)
   }
 
   if (!respuestaHttp.ok) {
@@ -380,6 +392,7 @@ function aPedido(pedido: PedidoConsultadoAPI): Pedido {
     total: aNumero(pedido.Total),
     estatus: aNumero(pedido.Estatus),
     metodoPago: pedido.MetodoPago === undefined || pedido.MetodoPago === null ? null : aNumero(pedido.MetodoPago),
+    referenciasPago: String(pedido.ReferenciasPago ?? '').trim() || null,
     observaciones: pedido.Observaciones ?? '',
     lineas: (pedido.lineas ?? []).map(aLinea),
     eventos: (pedido.eventos ?? []).map(aEvento),
@@ -595,8 +608,12 @@ async function subirComprobante(comprobante: File): Promise<number> {
  *   POST /api/archivos             → solo si hay comprobante; regresa IdComprobante
  *   POST /api/pagos-pedidos-app    → registra el pago y deja el pedido Entregado
  *
+ * También cierra un pedido ya Entregado que no tiene pago, si lo registra la asesora (CU-11; ver
+ * esCierreDeEntregado()).
+ *
  * Si la API rechaza el PUT de las observaciones o falla la subida de la foto, el pago no se
- * registra. Los errores salen como ErrorPedidos: "comprobante" si falló la foto.
+ * registra. Los errores salen como ErrorPedidos: "comprobante" si falló la foto y
+ * "pago_registrado" si el pedido ya tenía pago (409 al registrarlo).
  */
 export async function registrarPago(
   id: number,
@@ -606,11 +623,21 @@ export async function registrarPago(
 ): Promise<void> {
   if (pago.tipo === TIPO_PAGO.pendiente) throw rechazo('Escriba cuánto se cobró antes de registrar el pago.')
   if (pago.tipo === TIPO_PAGO.mixto && !PAGO_MIXTO_DISPONIBLE) throw rechazo(MENSAJE_MIXTO_NO_DISPONIBLE)
+  const referencia = pago.referencia.trim()
+  if (referenciaObligatoria(pago.tarjeta) && referencia === '') throw rechazo(MENSAJE_REFERENCIA_OBLIGATORIA)
 
   const actual = await consultarPedido(id)
+  const folio = `#${aNumero(actual.Id) || id}`
+  const yaCerrado = () => {
+    const mensaje = `El pedido ${folio} ya cuenta con cierre comercial.`
+    return new ErrorPedidos('pago_registrado', mensaje, mensaje, 409)
+  }
 
   const estatus = aNumero(actual.Estatus)
-  if (!sePuedeRegistrarPago(estatus, modalidadDeConsultado(actual))) {
+  const metodoPago = actual.MetodoPago === undefined || actual.MetodoPago === null ? null : aNumero(actual.MetodoPago)
+  const cierre = { rol: obtenerRolUsuario(), metodoPago }
+  if (!sePuedeRegistrarPago(estatus, modalidadDeConsultado(actual), cierre)) {
+    if (estatus === ESTATUS.completado && !sinPagoRegistrado(metodoPago)) throw yaCerrado()
     throw rechazo(
       estatus === ESTATUS.surtido
         ? 'El pago no se registró porque el pedido es a domicilio y todavía no sale a reparto.'
@@ -642,9 +669,16 @@ export async function registrarPago(
     MontoTarjeta: pago.tipo === TIPO_PAGO.efectivo ? 0 : pago.tarjeta,
     FechaPago: fechaHoyEntero(),
     ...(idComprobante === null ? {} : { IdComprobante: idComprobante }),
+    ...(referencia === '' ? {} : { ReferenciasPago: referencia }),
   }
 
-  await solicitar('/api/pagos-pedidos-app', 'registrar el pago', { metodo: 'POST', cuerpo })
+  try {
+    await solicitar('/api/pagos-pedidos-app', 'registrar el pago', { metodo: 'POST', cuerpo })
+  } catch (error) {
+    // 409: el pedido ya tenía pago (p. ej. se registró en otra sesión o en el sistema interno).
+    if (error instanceof ErrorPedidos && error.estadoHttp === 409) throw yaCerrado()
+    throw error
+  }
 }
 
 export async function actualizarPedido(id: number, datos: DatosRegistroPedido): Promise<void> {

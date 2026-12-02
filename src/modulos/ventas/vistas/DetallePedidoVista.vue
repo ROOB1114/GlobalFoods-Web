@@ -8,16 +8,22 @@ import EncabezadoSeccionVue from '@/componentes/EncabezadoSeccionVue.vue'
 import IconoVue from '@/componentes/IconoVue.vue'
 import LayoutPanelVue from '@/componentes/LayoutPanelVue.vue'
 import TablaVue, { type ColumnaTabla } from '@/componentes/TablaVue.vue'
-import { obtenerMenuNavegacion, obtenerNombreUsuario } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
+import {
+  obtenerMenuNavegacion,
+  obtenerNombreUsuario,
+  obtenerRolUsuario,
+} from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 import AvancePedidoVue from '@/modulos/ventas/componentes/AvancePedidoVue.vue'
 import ModalCancelarPedidoVue from '@/modulos/ventas/componentes/ModalCancelarPedidoVue.vue'
 import ModalRegistrarPagoVue from '@/modulos/ventas/componentes/ModalRegistrarPagoVue.vue'
 import {
   ESTATUS,
+  esCierreDeEntregado,
   estadoDePedido,
   sePuedeCancelar,
   sePuedeEditar,
   sePuedeRegistrarPago,
+  type CierrePendiente,
 } from '@/modulos/ventas/controladores/estadosPedido'
 import {
   MODALIDADES,
@@ -176,15 +182,26 @@ const cancelando = ref(false)
 
 const MENSAJES_PAGO = {
   exito: (folio: string) => `Pago registrado. El pedido ${folio} quedó Entregado.`,
+  exitoCierre: (folio: string) => `Pago registrado. El pedido ${folio} ya cuenta con cierre comercial.`,
   sinConexion: 'El pago no se guardó por falta de conexión. Intente nuevamente.',
   error: 'No fue posible registrar el pago. Intente nuevamente.',
 }
 
+/** Para el cierre comercial de un pedido ya Entregado sin pago (solo la asesora; ver esCierreDeEntregado()). */
+const cierre = computed<CierrePendiente | null>(() =>
+  consulta.pedido ? { rol: obtenerRolUsuario(), metodoPago: consulta.pedido.idMetodoPago } : null,
+)
+
 const puedeRegistrarPago = computed(
   () =>
     !!consulta.pedido &&
-    sePuedeRegistrarPago(consulta.pedido.estado.estatus, consulta.pedido.modalidad) &&
+    sePuedeRegistrarPago(consulta.pedido.estado.estatus, consulta.pedido.modalidad, cierre.value) &&
     perfilPuedeRegistrarPago(),
+)
+
+/** El pago cierra un pedido que ya está Entregado: la ventana cambia el aviso. */
+const cierreDeEntregado = computed(
+  () => !!consulta.pedido && esCierreDeEntregado(consulta.pedido.estado.estatus, cierre.value),
 )
 
 const mostrarPago = ref(false)
@@ -207,6 +224,13 @@ async function alFallarCambio(
   }
   if (errorPedidos?.motivo === 'conexion') {
     avisar(mensajes.sinConexion, 'error')
+    return
+  }
+  // 409 al registrar el pago: el pedido ya tenía pago. Se cierra la ventana y se recarga.
+  if (errorPedidos?.motivo === 'pago_registrado') {
+    cerrarVentana()
+    avisar(errorPedidos.message, 'error')
+    await consulta.cargar({ silencioso: true })
     return
   }
   // Falló la foto del comprobante: el pago no se registró; la ventana sigue abierta para reintentar.
@@ -244,10 +268,11 @@ async function alConfirmarCancelacion(motivo: string) {
 
 async function alConfirmarPago(pago: PagoEntrega, notas: string | null, comprobante: File | null) {
   registrandoPago.value = true
+  const eraEntregado = cierreDeEntregado.value
   try {
     await registrarPago(id, pago, notas, comprobante)
     mostrarPago.value = false
-    avisar(MENSAJES_PAGO.exito(folio), 'exito')
+    avisar(eraEntregado ? MENSAJES_PAGO.exitoCierre(folio) : MENSAJES_PAGO.exito(folio), 'exito')
     await consulta.cargar({ silencioso: true })
   } catch (error) {
     await alFallarCambio(error, MENSAJES_PAGO, () => (mostrarPago.value = false))
@@ -406,6 +431,10 @@ async function alConfirmarPago(pago: PagoEntrega, notas: string | null, comproba
               <dt>Método de pago</dt>
               <dd>{{ consulta.pedido.metodoPago ?? SIN_DATO }}</dd>
             </div>
+            <div v-if="consulta.pedido.referenciasPago" class="datos__dato">
+              <dt>Referencia de pago</dt>
+              <dd>{{ consulta.pedido.referenciasPago }}</dd>
+            </div>
             <div v-if="consulta.pedido.usuarioTelegram !== undefined" class="datos__dato">
               <dt>Usuario de Telegram</dt>
               <dd>{{ consulta.pedido.usuarioTelegram ?? SIN_DATO }}</dd>
@@ -497,6 +526,7 @@ async function alConfirmarPago(pago: PagoEntrega, notas: string | null, comproba
     :total="consulta.pedido?.total ?? 0"
     :notas="consulta.pedido?.notas ?? ''"
     :enviando="registrandoPago"
+    :ya-entregado="cierreDeEntregado"
     @cerrar="mostrarPago = false"
     @confirmar="alConfirmarPago"
   />

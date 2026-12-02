@@ -150,7 +150,8 @@ async function alFallarCambio(error: unknown, mensajeError: string) {
     avisar(errorPedidos.mensajeApi || MENSAJE_SIN_PERMISO, 'error')
     return
   }
-  if (errorPedidos?.motivo === 'datos_invalidos') {
+  // 'pago_registrado': 409 al registrar el pago (el pedido ya tenía pago); se trata igual.
+  if (errorPedidos?.motivo === 'datos_invalidos' || errorPedidos?.motivo === 'pago_registrado') {
     cerrarVentanas()
     avisar(errorPedidos.mensajeApi || mensajeError, 'error')
     await reparto.cargar({ silencioso: true })

@@ -98,6 +98,8 @@ export interface Pedido {
    * al registrar el pago, en la web o en el sistema interno. null si la API no lo trae.
    */
   metodoPago: number | null
+  /** Referencia de la tarjeta o transferencia (ReferenciasPago en la API); null si no tiene. */
+  referenciasPago: string | null
   /** Texto tal como viene; leerObservaciones() separa los datos de entrega de las notas. */
   observaciones: string
   lineas: LineaPedido[]

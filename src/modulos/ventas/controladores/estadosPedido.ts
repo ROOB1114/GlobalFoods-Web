@@ -65,14 +65,43 @@ export function sePuedeEditar(estatus: number): boolean {
   return ESTATUS_EDITABLES.includes(estatus)
 }
 
+/** Datos para saber si un pedido Entregado admite el cierre comercial (CU-11). */
+export interface CierrePendiente {
+  /** Perfil de la sesión (obtenerRolUsuario()). */
+  rol: string
+  /** MetodoPago del pedido; null o 0 = todavía sin pago. */
+  metodoPago: number | null
+}
+
+/** Un pedido sin pago registrado: MetodoPago null o 0 (pendiente). */
+export function sinPagoRegistrado(metodoPago: number | null): boolean {
+  return metodoPago === null || metodoPago === 0
+}
+
+/**
+ * CU-11: la API acepta el pago de un pedido Entregado que todavía no tiene pago, solo si lo
+ * registra la asesora (`asesorventas`). Al administrador se lo rechaza.
+ */
+export function esCierreDeEntregado(estatus: number, cierre: CierrePendiente | null): boolean {
+  return (
+    estatus === ESTATUS.completado && cierre !== null && cierre.rol === 'asesorventas' && sinPagoRegistrado(cierre.metodoPago)
+  )
+}
+
 /**
  * El pago se registra al entregar; al registrarlo, el pedido queda Entregado. Según la Tabla 1 del
  * documento, de Surtido solo pasa directo a Entregado un pedido de recolección (lo recoge el
  * cliente en la congeladora); uno a domicilio tiene que salir antes a reparto. `modalidad` null
- * (pedidos viejos que no la dicen) cuenta como a domicilio.
+ * (pedidos viejos que no la dicen) cuenta como a domicilio. Con `cierre`, también un pedido ya
+ * Entregado sin pago, si lo registra la asesora (ver esCierreDeEntregado()).
  */
-export function sePuedeRegistrarPago(estatus: number, modalidad: ModalidadEntrega | null): boolean {
+export function sePuedeRegistrarPago(
+  estatus: number,
+  modalidad: ModalidadEntrega | null,
+  cierre: CierrePendiente | null = null,
+): boolean {
   if (estatus === ESTATUS.enReparto) return true
+  if (esCierreDeEntregado(estatus, cierre)) return true
   return estatus === ESTATUS.surtido && modalidad === 'recoleccion'
 }
 
