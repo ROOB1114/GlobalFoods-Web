@@ -16,6 +16,8 @@ export interface Props {
   modo?: 'pago' | 'entrega'
   /** El pedido ya está Entregado y todavía no tiene pago (cierre comercial de la asesora, CU-11). */
   yaEntregado?: boolean
+  /** Asesor de ventas que ya tiene el pedido (se propone en la lista); null si no tiene. */
+  idAsesor?: number | null
 }
 </script>
 
@@ -58,12 +60,15 @@ import {
   type PagoEntrega,
 } from '@/modulos/ventas/controladores/pagoEntrega'
 import { MAXIMO_OBSERVACIONES } from '@/modulos/ventas/controladores/usarFormularioPedido'
+import { obtenerRolUsuario } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
+import { obtenerPersonalAsignable, type PersonalAsignable } from '@/modulos/ventas/servicios/servicioPedidos'
 
 const props = withDefaults(defineProps<Props>(), {
   notas: '',
   enviando: false,
   modo: 'pago',
   yaEntregado: false,
+  idAsesor: null,
 })
 
 const esEntrega = computed(() => props.modo === 'entrega')
@@ -71,7 +76,8 @@ const esEntrega = computed(() => props.modo === 'entrega')
 const emit = defineEmits<{
   (e: 'cerrar'): void
   /** `notas` es null si no se cambiaron; `comprobante`, si no se eligió foto. */
-  (e: 'confirmar', pago: PagoEntrega, notas: string | null, comprobante: File | null): void
+  /** `idAsesor`: asesor de ventas del pedido; null cuando cobra el propio asesor (la API lo toma del token). */
+  (e: 'confirmar', pago: PagoEntrega, notas: string | null, comprobante: File | null, idAsesor: number | null): void
 }>()
 
 const aviso = computed(() =>
@@ -184,6 +190,34 @@ watch(
   },
 )
 
+// Al cerrar el pedido el asesor de ventas es obligatorio: si cobra el asesor queda él; si cobra el
+// repartidor o el administrador, elige al asesor del pedido (se usa en el corte por asesor).
+const ID_ASESOR = 'pago-asesor'
+const pideAsesor = obtenerRolUsuario() !== 'asesorventas'
+const asesores = ref<PersonalAsignable[]>([])
+const asesor = ref<number | null>(null)
+const errorAsesores = ref(false)
+const mostrarErrorAsesor = computed(() => pideAsesor && asesor.value === null && intentoRegistrar.value)
+
+async function cargarAsesores() {
+  if (!pideAsesor) return
+  errorAsesores.value = false
+  try {
+    asesores.value = (await obtenerPersonalAsignable()).asesores
+  } catch {
+    errorAsesores.value = true
+  }
+}
+
+watch(
+  () => props.mostrar,
+  (visible) => {
+    if (!visible) return
+    asesor.value = props.idAsesor ?? null
+    cargarAsesores()
+  },
+)
+
 const revision = computed(() => revisarPago(props.total, efectivo.value, tarjeta.value, referencia.value))
 const mixtoNoDisponible = computed(() => revision.value.tipo === TIPO_PAGO.mixto && !PAGO_MIXTO_DISPONIBLE)
 const mostrarError = computed(() => !!revision.value.error && intentoRegistrar.value)
@@ -220,9 +254,20 @@ async function registrar() {
     document.getElementById(revision.value.error ? ID_EFECTIVO : ID_REFERENCIA)?.focus()
     return
   }
+  if (pideAsesor && asesor.value === null) {
+    await nextTick()
+    document.getElementById(ID_ASESOR)?.focus()
+    return
+  }
   if (mixtoNoDisponible.value || preparandoComprobante.value) return
   const cambiadas = notas.value.trim() !== props.notas.trim()
-  emit('confirmar', pago, cambiadas ? notas.value.trim() : null, COMPROBANTE_DISPONIBLE ? comprobante.value : null)
+  emit(
+    'confirmar',
+    pago,
+    cambiadas ? notas.value.trim() : null,
+    COMPROBANTE_DISPONIBLE ? comprobante.value : null,
+    pideAsesor ? asesor.value : null,
+  )
 }
 </script>
 
@@ -240,9 +285,30 @@ async function registrar() {
         <strong>{{ formatearMoneda(total) }}</strong>
       </p>
 
+      <div v-if="pideAsesor" class="referencia">
+        <label class="notas__etiqueta" :for="ID_ASESOR">Asesor de ventas del pedido</label>
+        <select
+          :id="ID_ASESOR"
+          v-model="asesor"
+          class="referencia__entrada"
+          :class="{ 'referencia__entrada--con-error': mostrarErrorAsesor }"
+          :disabled="enviando"
+          required
+          :aria-invalid="mostrarErrorAsesor ? true : undefined"
+        >
+          <option :value="null" disabled>Seleccione el asesor de ventas</option>
+          <option v-for="opcion in asesores" :key="opcion.id" :value="opcion.id">{{ opcion.nombre }}</option>
+        </select>
+        <p v-if="errorAsesores" class="referencia__error" role="alert">
+          No fue posible consultar los asesores de ventas.
+          <button type="button" class="pago__reintentar" @click="cargarAsesores">Reintentar</button>
+        </p>
+        <p v-else-if="mostrarErrorAsesor" class="referencia__error" role="alert">Seleccione el asesor de ventas del pedido.</p>
+      </div>
+
       <fieldset class="pago__montos" :aria-describedby="ID_ESTADO">
         <legend class="pago__titulo">¿Cómo pagó el cliente?</legend>
-        <p class="pago__ayuda">Escriba lo que recibió en efectivo; lo que falte se pasa solo a tarjeta o transferencia.</p>
+        <p class="pago__ayuda">Escriba lo que recibió en efectivo; lo que falte se pasa solo a transferencia.</p>
 
         <div class="pago__campos">
           <div class="monto">
@@ -266,7 +332,7 @@ async function registrar() {
           </div>
 
           <div class="monto">
-            <label class="monto__etiqueta" :for="ID_TARJETA">Tarjeta o transferencia</label>
+            <label class="monto__etiqueta" :for="ID_TARJETA">Transferencia</label>
             <div class="monto__caja" :class="{ 'monto__caja--con-error': mostrarError }">
               <span class="monto__signo" aria-hidden="true">$</span>
               <input
@@ -310,7 +376,7 @@ async function registrar() {
       <div class="referencia">
         <label class="notas__etiqueta" :for="ID_REFERENCIA">
           Referencia
-          <span class="notas__opcional">{{ referenciaRequerida ? '(obligatoria con tarjeta o transferencia)' : '(opcional)' }}</span>
+          <span class="notas__opcional">{{ referenciaRequerida ? '(obligatoria con transferencia)' : '(opcional)' }}</span>
         </label>
         <input
           :id="ID_REFERENCIA"
@@ -825,5 +891,15 @@ async function registrar() {
   .pago__campos {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.pago__reintentar {
+  margin-left: 6px;
+  border: 0;
+  background: none;
+  color: var(--gf-secundario);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 </style>

@@ -134,7 +134,12 @@ function formatearFechaHoraEvento(valor: string): string {
 }
 
 /** Atribuye un pedido entregado al usuario que registró el cobro y entrega (EstadoResultante = 4). */
+/**
+ * Asesor de ventas al que se le carga la venta en el corte: el asesor registrado en el pedido al
+ * cerrarlo. Los pedidos anteriores a ese registro usan a quien marcó la entrega en la bitácora.
+ */
 function obtenerResponsableEntrega(pedido: Pedido): { idUsuario: number | null; nombre: string } | null {
+  if (pedido.idAsesor !== null) return { idUsuario: pedido.idAsesor, nombre: pedido.nombreAsesor ?? '' }
   const eventos = pedido.eventos ?? []
   for (let i = eventos.length - 1; i >= 0; i -= 1) {
     const evento = eventos[i]

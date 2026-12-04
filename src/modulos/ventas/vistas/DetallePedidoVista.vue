@@ -158,12 +158,12 @@ const puedeEditar = computed(
 
 // --- Asignación (A6) ---
 
-/** El asesor y el repartidor se asignan mientras el pedido está Pendiente o Surtido. */
+/**
+ * El asesor y el repartidor quedan registrados al cerrar el pedido (Entregado); después solo el
+ * administrador puede corregirlos.
+ */
 const puedeAsignar = computed(
-  () =>
-    !!consulta.pedido &&
-    (consulta.pedido.estado.estatus === ESTATUS.creado || consulta.pedido.estado.estatus === ESTATUS.surtido) &&
-    perfilPuedeAsignar(),
+  () => !!consulta.pedido && consulta.pedido.estado.estatus === ESTATUS.completado && perfilPuedeAsignar(),
 )
 
 async function alGuardarAsignacion() {
@@ -292,11 +292,16 @@ async function alConfirmarCancelacion(motivo: string) {
   }
 }
 
-async function alConfirmarPago(pago: PagoEntrega, notas: string | null, comprobante: File | null) {
+async function alConfirmarPago(
+  pago: PagoEntrega,
+  notas: string | null,
+  comprobante: File | null,
+  idAsesor: number | null,
+) {
   registrandoPago.value = true
   const eraEntregado = cierreDeEntregado.value
   try {
-    await registrarPago(id, pago, notas, comprobante)
+    await registrarPago(id, pago, notas, comprobante, idAsesor)
     mostrarPago.value = false
     avisar(eraEntregado ? MENSAJES_PAGO.exitoCierre(folio) : MENSAJES_PAGO.exito(folio), 'exito')
     await consulta.cargar({ silencioso: true })
@@ -564,6 +569,7 @@ async function alConfirmarPago(pago: PagoEntrega, notas: string | null, comproba
     :notas="consulta.pedido?.notas ?? ''"
     :enviando="registrandoPago"
     :ya-entregado="cierreDeEntregado"
+    :id-asesor="consulta.pedido?.idAsesor ?? null"
     @cerrar="mostrarPago = false"
     @confirmar="alConfirmarPago"
   />

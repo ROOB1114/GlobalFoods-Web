@@ -20,6 +20,8 @@ export const MENSAJES_REPARTO = {
 
 /** Pedido como lo ve el repartidor (RF-REP-01): sin importes en la lista ni historial comercial. */
 export interface PedidoReparto {
+  /** Asesor de ventas del pedido, si ya tiene (se propone al cobrar). */
+  idAsesor: number | null
   id: number
   cliente: string
   sucursal: string
@@ -91,6 +93,7 @@ export function usarReparto(opciones: { alVencerSesion: () => void }) {
       total: pedido.total,
       registrado: pedido.fechaRegistro,
       tomadoPor: pedido.nombreRepartidor ?? quienLoTomo(pedido),
+      idAsesor: pedido.idAsesor,
     }
   }
 
