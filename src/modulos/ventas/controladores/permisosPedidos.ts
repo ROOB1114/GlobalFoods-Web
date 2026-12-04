@@ -6,8 +6,8 @@ import { obtenerRolUsuario } from '@/modulos/autenticacion/servicios/servicioAut
 //
 // Perfiles de la web y actores del documento:
 //   'administrador' → Personal administrativo
-//   'asesorventas'  → Asesora de ventas (las cuentas viejas llegan como 'empleado';
-//                     obtenerRolUsuario() lo convierte a 'asesorventas')
+//   'asesorventas'  → Asesora de ventas (las cuentas viejas llegan como 'empleado' o 'vendedor';
+//                     obtenerRolUsuario() los convierte a 'asesorventas')
 //   'repartidor'    → Repartidor / chofer
 //   'cliente'       → Cliente
 // Personal de almacén no tiene perfil en la web: los CU-08 y CU-09 son del sistema interno.
@@ -47,6 +47,13 @@ export function perfilPuedeEditar(): boolean {
 
 export function perfilPuedeRegistrarPago(): boolean {
   return PERFILES_QUE_REGISTRAN_PAGO.includes(obtenerRolUsuario())
+}
+
+/** A6: asignar asesor de ventas y repartidor al pedido (agregado al documento). */
+const PERFILES_QUE_ASIGNAN = ['asesorventas', 'administrador']
+
+export function perfilPuedeAsignar(): boolean {
+  return PERFILES_QUE_ASIGNAN.includes(obtenerRolUsuario())
 }
 
 export function perfilPuedeRepartir(): boolean {

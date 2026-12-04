@@ -18,10 +18,15 @@ export function esSucursalRecoleccion(idSucursal: number): boolean {
   return idSucursal === ID_SUCURSAL_RECOLECCION
 }
 
-/** Modalidad de un pedido registrado: IdSucursal 0 manda; si no, la que diga Observaciones. */
+/**
+ * Modalidad de un pedido registrado: manda la que guarda la API (columna Modalidad); en pedidos
+ * que no la traen, IdSucursal 0 es recolección y si no, la que diga Observaciones.
+ */
 export function modalidadDePedido(
   idSucursal: number,
   modalidadObservaciones: ModalidadEntrega | null,
+  modalidadApi: ModalidadEntrega | null = null,
 ): ModalidadEntrega | null {
+  if (modalidadApi) return modalidadApi
   return esSucursalRecoleccion(idSucursal) ? 'recoleccion' : modalidadObservaciones
 }

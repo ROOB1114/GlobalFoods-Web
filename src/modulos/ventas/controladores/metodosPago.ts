@@ -18,7 +18,7 @@ export type MetodoPagoRegistro = typeof METODO_PAGO.efectivo | typeof METODO_PAG
 const ETIQUETAS_METODO_PAGO: Record<number, string> = {
   [METODO_PAGO.pendiente]: 'Pendiente',
   [METODO_PAGO.efectivo]: 'Efectivo',
-  [METODO_PAGO.creditoOTransferencia]: 'Crédito o transferencia',
+  [METODO_PAGO.creditoOTransferencia]: 'Transferencia',
   [METODO_PAGO.mixto]: 'Mixto',
 }
 

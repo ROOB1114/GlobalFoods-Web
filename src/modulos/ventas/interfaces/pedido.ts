@@ -66,6 +66,11 @@ export interface DatosRegistroPedido {
   /** null si no se capturaron. */
   observaciones: string | null
   productos: ProductoRegistroPedido[]
+  /**
+   * Clave única del intento de registro (RF-TEC-03). Si el envío se repite (p. ej. se perdió la
+   * respuesta), la API regresa el pedido ya registrado en lugar de crear otro.
+   */
+  claveIdempotencia?: string
   /** Totales del resumen. */
   totalKg: number
   total: number
@@ -106,6 +111,25 @@ export interface Pedido {
   eventos: EventoPedido[]
   /** Nombre resuelto por la API (p. ej. en GET /api/pedidos/mios) para conservar el historial de sucursales inactivas. */
   nombreSucursal?: string | null
+  /** Modalidad guardada por la API (columna Modalidad); null si el pedido no la trae. */
+  modalidad: ModalidadEntrega | null
+  /**
+   * Datos de la sucursal copiados al pedido al registrarlo (RN-19). Editar la sucursal después no
+   * los cambia. null en recolección o si la API no los trae.
+   */
+  entrega: DatosEntregaPedido | null
+  /** Personal asignado (A6); null si no tiene. */
+  idRepartidor: number | null
+  nombreRepartidor: string | null
+  idAsesor: number | null
+  nombreAsesor: string | null
+}
+
+export interface DatosEntregaPedido {
+  nombreSucursal: string | null
+  direccion: string | null
+  telefono: string | null
+  referencias: string | null
 }
 
 /** Producto dentro de un pedido registrado. */

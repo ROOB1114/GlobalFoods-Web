@@ -4,18 +4,21 @@ import logo from '@/recursos/logo-transparente.png'
 import BotonVue from '@/componentes/BotonVue.vue'
 import CampoTextoVue from '@/componentes/CampoTextoVue.vue'
 import type { UsuarioAPI } from '@/modulos/administracion/servicios/servicioUsuarios'
+import { normalizarRol } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 
-// Tipos de usuario de la API. AsesorVentas es la asesora de ventas (antes "Empleado"; las cuentas
-// viejas siguen llegando así y se muestran como AsesorVentas). Repartidor opera el reparto (CU-10).
+// Tipos de usuario de la API. AsesorVentas es el asesor de ventas (las cuentas viejas llegan como
+// "Empleado" o "Vendedor": es el mismo perfil). Repartidor opera el reparto (CU-10).
 type TipoUsuario = 'Administrador' | 'AsesorVentas' | 'Repartidor' | 'Reporte'
 
-const TIPOS_USUARIO: TipoUsuario[] = ['Administrador', 'AsesorVentas', 'Repartidor', 'Reporte']
-
-/** El tipo como lo manda la API, sin importar mayúsculas; 'Empleado' es alias de 'AsesorVentas'. */
+/** El tipo como lo manda la API; 'Empleado' y 'Vendedor' son alias de 'AsesorVentas'. */
 function tipoDeUsuario(texto: string): TipoUsuario | null {
-  const normalizado = texto.trim().toLowerCase()
-  if (normalizado === 'empleado') return 'AsesorVentas'
-  return TIPOS_USUARIO.find((tipo) => tipo.toLowerCase() === normalizado) ?? null
+  const porRol: Record<string, TipoUsuario> = {
+    administrador: 'Administrador',
+    asesorventas: 'AsesorVentas',
+    repartidor: 'Repartidor',
+    reportes: 'Reporte',
+  }
+  return porRol[normalizarRol(texto)] ?? null
 }
 
 interface Props {
@@ -44,7 +47,8 @@ watch(
     if (nuevoUsuario) {
       nombre.value = nuevoUsuario.Nombre || ''
       usuario.value = nuevoUsuario.Usuario || ''
-      contrasena.value = nuevoUsuario.Contrasena || ''
+      // La contraseña no se trae (la API solo guarda su hash): vacía conserva la actual.
+      contrasena.value = ''
 
       tipoSeleccionado.value = tipoDeUsuario(nuevoUsuario.TipoUsuario || '') ?? 'Administrador'
       confirmacionDatos.value = false
@@ -136,10 +140,10 @@ const handleGuardar = () => {
             <CampoTextoVue
               id="usuario-contrasena"
               v-model="contrasena"
-              etiqueta="Contraseña"
-              tipo="text" 
+              :etiqueta="usuarioEditar ? 'Nueva contraseña (opcional)' : 'Contraseña'"
+              tipo="password"
               icono="candado"
-              marcador="********"
+              :marcador="usuarioEditar ? 'Dejar vacía para conservar la actual' : '********'"
             />
 
             <!-- Nuevo Checkbox de confirmación -->
@@ -149,7 +153,11 @@ const handleGuardar = () => {
             </label>
 
             <div class="modal__boton-wrap">
-              <BotonVue tipo="submit" variante="primario" :deshabilitado="!confirmacionDatos">
+              <BotonVue
+                tipo="submit"
+                variante="primario"
+                :deshabilitado="!confirmacionDatos || (!usuarioEditar && !contrasena)"
+              >
                 {{ usuarioEditar ? 'Guardar Cambios' : 'Registrar' }}
               </BotonVue>
             </div>

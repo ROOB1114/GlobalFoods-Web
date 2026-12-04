@@ -135,7 +135,7 @@ export async function actualizarClienteAPI(id: number, datos: Partial<ClienteAPI
 export async function cambiarEstatusClienteAPI(cliente: ClienteAPI, estatus: 0 | 1): Promise<ClienteAPI> {
   return actualizarClienteAPI(cliente.Id, {
     usuario: cliente.Usuario,
-    contrasena: cliente.Contrasena,
+    // Sin contraseña: la API conserva la actual.
     nombre: cliente.Nombre,
     telefono: cliente.Telefono,
     usuarioTelegram: cliente.UsuarioTelegram ?? null,

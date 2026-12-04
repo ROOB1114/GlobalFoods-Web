@@ -170,6 +170,26 @@ const sucursalesOrdenadas = computed(() =>
 
 const desactivandoSucursal = computed(() => sucursalACambiar.value?.Estatus === 1)
 
+// RF-CLI-01 (A12): dirección de entrega y fecha del último pedido, en los datos del cliente.
+const ultimoPedido = computed(() =>
+  pedidos.value.reduce<Pedido | null>(
+    (ultimo, ped) =>
+      !ultimo || ped.fechaRegistro > ultimo.fechaRegistro || (ped.fechaRegistro === ultimo.fechaRegistro && ped.id > ultimo.id)
+        ? ped
+        : ultimo,
+    null,
+  ),
+)
+
+/** La dirección del último pedido a domicilio; si no hay, la de la primera sucursal activa. */
+const direccionCliente = computed(() => {
+  const ultimoDomicilio = [...pedidos.value]
+    .filter((ped) => ped.entrega?.direccion)
+    .sort((a, b) => b.fechaRegistro.localeCompare(a.fechaRegistro) || b.id - a.id)[0]
+  if (ultimoDomicilio?.entrega?.direccion) return ultimoDomicilio.entrega.direccion
+  return sucursalesOrdenadas.value.find((s) => s.Estatus === 1 && s.Direccion)?.Direccion ?? null
+})
+
 const hayFiltroFechas = computed(() => Boolean(fechaDesde.value || fechaHasta.value))
 
 const pedidosFiltrados = computed(() =>
@@ -187,10 +207,11 @@ const pedidosFiltrados = computed(() =>
 const filasPedidos = computed(() =>
   pedidosFiltrados.value.map((ped) => ({
     id: ped.id,
-    sucursal: obtenerNombreSucursal(ped.idSucursal),
+    // RN-19: el nombre copiado al pedido; los pedidos viejos usan la sucursal actual.
+    sucursal: ped.entrega?.nombreSucursal ? `Sucursal ${ped.entrega.nombreSucursal}` : obtenerNombreSucursal(ped.idSucursal),
     registrado: ped.fechaRegistro,
     fechaEntrega: ped.fechaEntrega,
-    modalidad: modalidadDePedido(ped.idSucursal, leerObservaciones(ped.observaciones).modalidad),
+    modalidad: modalidadDePedido(ped.idSucursal, leerObservaciones(ped.observaciones).modalidad, ped.modalidad),
     productos: formatearProductos(ped.lineas),
     estado: estadoDePedido(ped.estatus),
     metodoPago: textoMetodoPago(ped.metodoPago),
@@ -639,6 +660,8 @@ onUnmounted(() => {
                   <th>USUARIO</th>
                   <th>TELÉFONO</th>
                   <th>TELEGRAM</th>
+                  <th>DIRECCIÓN DE ENTREGA</th>
+                  <th>ÚLTIMO PEDIDO</th>
                   <th>ESTADO</th>
                 </tr>
               </thead>
@@ -647,6 +670,10 @@ onUnmounted(() => {
                   <td class="panel__texto-fuerte">{{ cliente.Usuario }}</td>
                   <td class="panel__texto-fuerte">{{ cliente.Telefono || 'N/A' }}</td>
                   <td class="panel__texto-fuerte">{{ cliente.UsuarioTelegram || 'N/A' }}</td>
+                  <td class="panel__texto-fuerte">{{ direccionCliente || 'N/A' }}</td>
+                  <td class="panel__texto-fuerte">
+                    {{ cargandoHistorial ? '…' : ultimoPedido ? formatearFecha(ultimoPedido.fechaRegistro) || 'N/A' : 'Sin pedidos' }}
+                  </td>
                   <td>
                     <ChipEstadoVue
                       :estado="cliente.Estatus === 1 ? 'entregado' : 'en_preparacion'"

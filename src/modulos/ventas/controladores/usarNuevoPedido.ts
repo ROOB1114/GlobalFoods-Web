@@ -1,7 +1,7 @@
 import { computed, watch } from 'vue'
 
 import { usarFormularioPedido } from '@/modulos/ventas/controladores/usarFormularioPedido'
-import { registrarPedido } from '@/modulos/ventas/servicios/servicioPedidos'
+import { nuevaClaveIdempotencia, registrarPedido } from '@/modulos/ventas/servicios/servicioPedidos'
 
 /**
  * Nuevo pedido: el formulario común (usarFormularioPedido) con el cliente que se elige en el
@@ -31,8 +31,12 @@ export function usarNuevoPedido(opciones: { alFallarSucursales: () => void }) {
    * Envía el pedido y devuelve su folio. Devuelve null sin enviar nada si ya hay un envío en
    * curso, para que el mismo pedido no se registre dos veces. Si la API falla, lanza el error.
    */
+  // RF-TEC-03: la misma clave se reusa en los reintentos de este pedido; cambia al registrarlo.
+  let claveIdempotencia = nuevaClaveIdempotencia()
+
   async function registrar(): Promise<string | null> {
-    const respuesta = await formulario.enviar(registrarPedido)
+    const respuesta = await formulario.enviar((datos) => registrarPedido({ ...datos, claveIdempotencia }))
+    if (respuesta) claveIdempotencia = nuevaClaveIdempotencia()
     return respuesta?.folio ?? null
   }
 
