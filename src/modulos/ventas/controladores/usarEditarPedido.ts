@@ -110,7 +110,7 @@ export function usarEditarPedido(
 
     idSucursalPedido = pedido.idSucursal
     formulario.cliente.value = clienteDelPedido(pedido.idCliente, clientes)
-    modalidad.value = modalidadDePedido(pedido.idSucursal, entrega.modalidad)
+    modalidad.value = modalidadDePedido(pedido.idSucursal, entrega.modalidad, pedido.modalidad)
     observaciones.value = entrega.notas ?? ''
     renglones.value = pedido.lineas.map((linea) => renglonDeLinea(linea, inventario, usados))
   }

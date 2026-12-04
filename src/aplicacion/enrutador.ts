@@ -3,8 +3,8 @@ import { createRouter, createWebHistory } from 'vue-router'
 import InicioSesionVista from '@/modulos/autenticacion/vistas/InicioSesionVista.vue'
 import PanelVue from '@/modulos/principal/vistas/PanelVue.vue'
 import UsuariosVista from '@/modulos/administracion/vistas/UsuariosVista.vue'
-import { esRolReconocido, esRolRepartidor, esRolReportes, haySesion, obtenerIdUsuarioSesion,
-  obtenerRolUsuario, } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
+import { esRolAdministrador, esRolReconocido, esRolRepartidor, esRolReportes, haySesion,
+  obtenerIdUsuarioSesion, obtenerRolUsuario, } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 import ClientesVista from '@/modulos/administracion/vistas/ClientesVista.vue'
 import DetalleClienteVista from '@/modulos/administracion/vistas/DetalleClienteVista.vue'
 import NuevoPedidoVista from '@/modulos/ventas/vistas/NuevoPedidoVista.vue'
@@ -112,6 +112,11 @@ enrutador.beforeEach((destino) => {
 
   // Un tipo de usuario que la web no reconoce solo ve Inicio (igual que su menú).
   if (haySesion() && !esRolReconocido() && destino.name !== 'panel') {
+    return '/panel'
+  }
+
+  // Usuarios: alta y edición de cuentas del personal, solo para el administrador.
+  if (haySesion() && destino.name === 'usuarios' && !esRolAdministrador()) {
     return '/panel'
   }
 

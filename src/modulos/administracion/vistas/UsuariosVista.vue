@@ -8,7 +8,7 @@ import TablaVue, { type ColumnaTabla } from '@/componentes/TablaVue.vue'
 import ChipEstadoVue from '@/componentes/ChipEstadoVue.vue'
 import ModalNuevoUsuario from '@/componentes/ModalNuevoUsuario.vue'
 import ModalConfirmacion from '@/componentes/ModalConfirmacion.vue'
-import { obtenerNombreUsuario, obtenerMenuNavegacion } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
+import { etiquetaRol, obtenerNombreUsuario, obtenerMenuNavegacion } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 import { obtenerUsuarios, crearUsuarioAPI, actualizarUsuarioAPI, eliminarUsuarioAPI, type UsuarioAPI, type DatosFormularioUsuario } from '@/modulos/administracion/servicios/servicioUsuarios'
 
 const nombreUsuario = obtenerNombreUsuario() || 'Usuario'
@@ -25,27 +25,14 @@ const usuarioSeleccionado = ref<UsuarioAPI | null>(null)
 const mostrarModalConfirmacion = ref(false)
 const usuarioAEliminar = ref<UsuarioAPI | null>(null)
 
-// Estado para controlar qué contraseñas están visibles (guardamos el Id)
-const contrasenasVisibles = ref<number[]>([])
-
-// Columnas adaptadas para Usuarios (Agregada CONTRASEÑA)
+// Columnas de Usuarios. La contraseña ya no se muestra: la API solo guarda su hash (RNF-SEG-01).
 const columnasUsuarios: ColumnaTabla[] = [
   { clave: 'nombre', etiqueta: 'NOMBRE' },
   { clave: 'usuario', etiqueta: 'USUARIO' },
   { clave: 'rol', etiqueta: 'ROL' },
-  { clave: 'contrasena', etiqueta: 'CONTRASEÑA' },
   { clave: 'estado', etiqueta: 'ESTADO' },
   { clave: 'cambios', etiqueta: 'CAMBIOS', alineacion: 'centro' },
 ]
-
-const alternarContrasena = (id: number) => {
-  const index = contrasenasVisibles.value.indexOf(id)
-  if (index > -1) {
-    contrasenasVisibles.value.splice(index, 1) // Ocultar
-  } else {
-    contrasenasVisibles.value.push(id) // Mostrar
-  }
-}
 
 const cargarDatosUsuarios = async () => {
   cargando.value = true
@@ -159,25 +146,8 @@ const confirmarEliminacion = async () => {
           >
             <td class="panel__texto-nombre">{{ usuario.Nombre }}</td>
             <td class="panel__texto-fuerte">{{ usuario.Usuario }}</td>
-            <td class="panel__texto-fuerte">{{ usuario.TipoUsuario }}</td>
+            <td class="panel__texto-fuerte">{{ etiquetaRol(usuario.TipoUsuario) }}</td>
             
-            <!-- Columna de Contraseña con el ojito -->
-            <td>
-              <div class="panel__password-wrap">
-                <span class="panel__texto-pass">
-                  {{ contrasenasVisibles.includes(usuario.Id) ? usuario.Contrasena : '••••••••' }}
-                </span>
-                <button 
-                  type="button" 
-                  class="btn-ojo" 
-                  @click="alternarContrasena(usuario.Id)"
-                  title="Mostrar/Ocultar contraseña"
-                >
-                  <IconoVue :nombre="contrasenasVisibles.includes(usuario.Id) ? 'ojo-cerrado' : 'ojo'" :tamano="16" />
-                </button>
-              </div>
-            </td>
-
             <td>
               <ChipEstadoVue
                 :estado="usuario.Estatus === 1 ? 'entregado' : 'en_preparacion'"
@@ -277,99 +247,5 @@ const confirmarEliminacion = async () => {
   gap: 6px;
 }
 
-/* Estilos para la contraseña y ojito */
-.panel__password-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 
-.panel__texto-pass {
-  font-family: monospace;
-  font-size: 14px;
-  color: var(--gf-texto);
-  min-width: 70px;
-}
-
-.btn-ojo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--gf-texto-tenue);
-  cursor: pointer;
-  border-radius: 4px;
-  transition: color 0.15s ease, background-color 0.15s ease;
-}
-
-.btn-ojo:hover {
-  color: var(--gf-texto);
-  background: var(--gf-fondo);
-}
-
-.panel__estado-carga,
-.panel__estado-error {
-  padding: 24px;
-  text-align: center;
-  border: 1px solid var(--gf-borde);
-  border-radius: var(--gf-radio);
-  background: var(--gf-superficie);
-  font-size: 14px;
-}
-
-.panel__estado-error {
-  color: var(--gf-cancelado-fg);
-  border-color: var(--gf-cancelado-punto);
-}
-
-.btn-accion {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: opacity 0.15s ease, background-color 0.15s ease;
-}
-
-.btn-accion--editar {
-  background: var(--gf-borde);
-  color: var(--gf-texto-tenue);
-}
-
-.btn-accion--editar:hover {
-  background: color-mix(in srgb, var(--gf-borde) 80%, var(--gf-texto));
-}
-
-.btn-accion--eliminar {
-  background: var(--gf-cancelado-bg);
-  color: var(--gf-cancelado-fg);
-}
-
-.btn-accion--eliminar:hover {
-  background: color-mix(in srgb, var(--gf-cancelado-bg) 80%, var(--gf-cancelado-fg));
-}
-
-@media (max-width: 900px) {
-  .panel {
-    gap: 28px;
-  }
-  .panel__titulo {
-    font-size: 20px;
-  }
-}
-
-@media (max-width: 560px) {
-  .panel__bienvenida {
-    flex-direction: column;
-    align-items: stretch;
-  }
-}
 </style>

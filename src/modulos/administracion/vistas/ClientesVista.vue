@@ -61,10 +61,8 @@ const desactivando = computed(() => clienteACambiar.value?.Estatus === 1)
 const mensajeAviso = ref('')
 const varianteAviso = ref<'error' | 'exito'>('exito')
 
-// Estado para controlar qué contraseñas están visibles (guardamos el Id)
-const contrasenasVisibles = ref<number[]>([])
-
-// Columnas según rol: RN-15 restringe contraseñas y administración de cuentas a personal administrativo
+// Columnas según rol: RN-15 restringe la administración de cuentas al personal administrativo.
+// La contraseña no se muestra: la API solo guarda su hash (RNF-SEG-01).
 const columnasClientes = computed<ColumnaTabla[]>(() =>
   esAdministrador
     ? [
@@ -72,7 +70,6 @@ const columnasClientes = computed<ColumnaTabla[]>(() =>
         { clave: 'usuario', etiqueta: 'USUARIO' },
         { clave: 'celular', etiqueta: 'CELULAR' },
         { clave: 'telegram', etiqueta: 'TELEGRAM' },
-        { clave: 'contrasena', etiqueta: 'CONTRASEÑA' },
         { clave: 'estado', etiqueta: 'ESTADO' },
         { clave: 'cambios', etiqueta: 'CAMBIOS', alineacion: 'centro' },
       ]
@@ -172,15 +169,6 @@ function limpiarBusqueda() {
   textoBusqueda.value = ''
   criterioActivo.value = ''
   errorBusqueda.value = ''
-}
-
-const alternarContrasena = (id: number) => {
-  const index = contrasenasVisibles.value.indexOf(id)
-  if (index > -1) {
-    contrasenasVisibles.value.splice(index, 1)
-  } else {
-    contrasenasVisibles.value.push(id)
-  }
 }
 
 const cargarDatosClientes = async () => {
@@ -450,23 +438,6 @@ onMounted(() => {
             <td class="panel__texto-fuerte">{{ cliente.Usuario }}</td>
             <td class="panel__texto-fuerte">{{ cliente.Telefono }}</td>
             <td class="panel__texto-fuerte">{{ cliente.UsuarioTelegram || 'N/A' }}</td>
-
-            <!-- Columna de Contraseña (solo administrador) -->
-            <td v-if="esAdministrador">
-              <div class="panel__password-wrap" @click.stop>
-                <span class="panel__texto-pass">
-                  {{ contrasenasVisibles.includes(cliente.Id) ? cliente.Contrasena : '••••••••' }}
-                </span>
-                <button
-                  type="button"
-                  class="btn-ojo"
-                  title="Mostrar/Ocultar contraseña"
-                  @click.stop="alternarContrasena(cliente.Id)"
-                >
-                  <IconoVue :nombre="contrasenasVisibles.includes(cliente.Id) ? 'ojo-cerrado' : 'ojo'" :tamano="16" />
-                </button>
-              </div>
-            </td>
 
             <td>
               <ChipEstadoVue

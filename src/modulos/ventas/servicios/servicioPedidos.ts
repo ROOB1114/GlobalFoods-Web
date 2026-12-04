@@ -1,4 +1,4 @@
-import { obtenerRolUsuario, obtenerToken } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
+import { obtenerIdUsuarioSesion, obtenerRolUsuario, obtenerToken } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 import {
   ESTATUS,
   estadoDePedido,
@@ -34,6 +34,7 @@ import type {
   DatosRegistroPedido,
   EventoPedido,
   LineaPedido,
+  ModalidadEntrega,
   Pedido,
   ProductoRegistroPedido,
   RespuestaRegistroPedido,
@@ -59,7 +60,27 @@ interface PedidoAPI {
   /** Siempre 0 (pendiente) al crear; cambia al registrar el pago (ver controladores/metodosPago.ts). */
   MetodoPago: typeof METODO_PAGO.pendiente
   Observaciones: string
+  /** 1 entrega a domicilio, 2 recolección en congeladora. */
+  Modalidad: ModalidadAPI
+  /** RF-TEC-03: misma clave en los reintentos del mismo pedido. */
+  ClaveIdempotencia?: string
   lineas: LineaPedidoAPI[]
+}
+
+/** Columna Modalidad de la API. */
+type ModalidadAPI = 1 | 2
+const modalidadParaApi = (modalidad: ModalidadEntrega): ModalidadAPI => (modalidad === 'recoleccion' ? 2 : 1)
+
+function modalidadDeApi(valor: unknown): ModalidadEntrega | null {
+  if (Number(valor) === 1) return 'domicilio'
+  if (Number(valor) === 2) return 'recoleccion'
+  return null
+}
+
+/** Clave para que la API no registre dos veces el mismo pedido si el envío se repite. */
+export function nuevaClaveIdempotencia(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
 }
 
 interface LineaPedidoAPI {
@@ -101,6 +122,15 @@ interface PedidoConsultadoAPI {
   FechaEntrega?: number | null
   fechaEntrega?: number | null
   Observaciones: string | null
+  Modalidad?: number | null
+  NombreSucursalEntrega?: string | null
+  DireccionEntrega?: string | null
+  TelefonoEntrega?: string | null
+  ReferenciasEntrega?: string | null
+  IdRepartidor?: number | null
+  NombreRepartidor?: string | null
+  IdAsesor?: number | null
+  NombreAsesor?: string | null
   lineas?: LineaConsultadaAPI[]
   eventos?: EventoConsultadoAPI[]
 }
@@ -129,13 +159,25 @@ interface PedidoActualizadoAPI extends Partial<Record<CampoFechaEntrega, number>
   /** Solo si el GET lo trae o si se está registrando el pago. */
   MetodoPago?: number
   Observaciones: string | null
+  Modalidad?: ModalidadAPI
+  /**
+   * Estado que tenía el pedido al consultarlo. Si cambió antes de guardar, la API rechaza el cambio
+   * (RF-PED-02: "El pedido cambió a [estado] mientras lo editaba").
+   */
+  EstatusEsperado: number
+  /** A6: personal asignado; si no se manda, la API conserva el actual. */
+  IdAsesor?: number | null
+  IdRepartidor?: number | null
   lineas: Omit<LineaConsultadaAPI, 'Id'>[]
 }
 
 /** Lo que cambia en un PUT; lo demás se reenvía tal como llegó del GET. */
 interface CambiosPedidoAPI
   extends Partial<
-    Pick<PedidoActualizadoAPI, 'IdSucursal' | 'TotalKG' | 'Total' | 'Estatus' | 'MetodoPago' | 'Observaciones' | 'lineas'>
+    Pick<
+      PedidoActualizadoAPI,
+      'IdSucursal' | 'TotalKG' | 'Total' | 'Estatus' | 'MetodoPago' | 'Observaciones' | 'Modalidad' | 'IdAsesor' | 'IdRepartidor' | 'lineas'
+    >
   > {
   /** Nueva fecha de entrega (aaaammdd); va con el nombre con que la regresó el GET. */
   entrega?: number
@@ -295,6 +337,8 @@ function aPedidoAPI(datos: DatosRegistroPedido): PedidoAPI {
     Estatus: ESTATUS.creado,
     MetodoPago: METODO_PAGO.pendiente,
     Observaciones: armarObservaciones(datos),
+    Modalidad: modalidadParaApi(datos.modalidad),
+    ...(datos.claveIdempotencia ? { ClaveIdempotencia: datos.claveIdempotencia } : {}),
     lineas: datos.productos.map(aLineaPedidoAPI),
   }
 }
@@ -343,6 +387,8 @@ function cuerpoActualizacion(actual: PedidoConsultadoAPI, cambios: CambiosPedido
     ...(actual.MetodoPago === undefined || actual.MetodoPago === null ? {} : { MetodoPago: actual.MetodoPago }),
     ...(entrega === undefined ? camposFechaEntrega(actual) : { [nombreCampoFechaEntrega(actual)]: entrega }),
     Observaciones: actual.Observaciones,
+    ...(modalidadDeApi(actual.Modalidad) ? { Modalidad: modalidadParaApi(modalidadDeApi(actual.Modalidad)!) } : {}),
+    EstatusEsperado: aNumero(actual.Estatus),
     lineas: (actual.lineas ?? []).map((linea) => ({
       CodigoProducto: linea.CodigoProducto,
       Talla: linea.Talla,
@@ -396,7 +442,26 @@ function aPedido(pedido: PedidoConsultadoAPI): Pedido {
     observaciones: pedido.Observaciones ?? '',
     lineas: (pedido.lineas ?? []).map(aLinea),
     eventos: (pedido.eventos ?? []).map(aEvento),
+    modalidad: modalidadDeApi(pedido.Modalidad),
+    entrega:
+      pedido.DireccionEntrega || pedido.NombreSucursalEntrega
+        ? {
+            nombreSucursal: textoONulo(pedido.NombreSucursalEntrega),
+            direccion: textoONulo(pedido.DireccionEntrega),
+            telefono: textoONulo(pedido.TelefonoEntrega),
+            referencias: textoONulo(pedido.ReferenciasEntrega),
+          }
+        : null,
+    idRepartidor: pedido.IdRepartidor == null ? null : aNumero(pedido.IdRepartidor),
+    nombreRepartidor: textoONulo(pedido.NombreRepartidor),
+    idAsesor: pedido.IdAsesor == null ? null : aNumero(pedido.IdAsesor),
+    nombreAsesor: textoONulo(pedido.NombreAsesor),
   }
+}
+
+function textoONulo(valor: unknown): string | null {
+  const texto = String(valor ?? '').trim()
+  return texto || null
 }
 
 function aEvento(evento: EventoConsultadoAPI): EventoPedido {
@@ -443,9 +508,13 @@ export async function registrarPedido(datos: DatosRegistroPedido): Promise<Respu
   return { folio: `#${creado.Id}` }
 }
 
-/** Modalidad de un pedido tal como llegó de la API: IdSucursal 0 o null es recolección; si no, la de Observaciones. */
+/** Modalidad de un pedido tal como llegó de la API (columna Modalidad; si no la trae, IdSucursal y Observaciones). */
 function modalidadDeConsultado(pedido: PedidoConsultadoAPI) {
-  return modalidadDePedido(aNumero(pedido.IdSucursal), leerObservaciones(pedido.Observaciones ?? null).modalidad)
+  return modalidadDePedido(
+    aNumero(pedido.IdSucursal),
+    leerObservaciones(pedido.Observaciones ?? null).modalidad,
+    modalidadDeApi(pedido.Modalidad),
+  )
 }
 
 /**
@@ -495,8 +564,12 @@ export interface ResultadoInicioReparto {
 export async function iniciarReparto(ids: number[]): Promise<ResultadoInicioReparto> {
   const actuales = await Promise.all(ids.map((id) => consultarPedido(id)))
 
+  const idSesion = obtenerIdUsuarioSesion()
   const tomados = actuales.filter(
-    (pedido) => !sePuedeIniciarReparto(aNumero(pedido.Estatus), modalidadDeConsultado(pedido)),
+    (pedido) =>
+      !sePuedeIniciarReparto(aNumero(pedido.Estatus), modalidadDeConsultado(pedido)) ||
+      // A6: asignado a otro repartidor.
+      (pedido.IdRepartidor != null && aNumero(pedido.IdRepartidor) !== idSesion),
   )
   if (tomados.length > 0) {
     const folios = tomados.map((pedido) => `#${aNumero(pedido.Id)}`)
@@ -695,6 +768,7 @@ export async function actualizarPedido(id: number, datos: DatosRegistroPedido): 
     metodo: 'PUT',
     cuerpo: cuerpoActualizacion(actual, {
       IdSucursal: idSucursalParaApi(datos.idSucursal),
+      Modalidad: modalidadParaApi(datos.modalidad),
       TotalKG: datos.totalKg,
       Total: datos.total,
       Observaciones: armarObservaciones(datos),
@@ -730,4 +804,46 @@ export async function obtenerPedidos(
 
 export async function obtenerPedidoPorId(id: number): Promise<Pedido> {
   return aPedido(await consultarPedido(id))
+}
+
+/** Personal que se puede asignar a un pedido (A6). */
+export interface PersonalAsignable {
+  id: number
+  nombre: string
+}
+
+/**
+ * Asesores de ventas y repartidores activos.
+ *
+ *   GET /api/usuarios/asignables   → { asesores, repartidores }
+ */
+export async function obtenerPersonalAsignable(): Promise<{
+  asesores: PersonalAsignable[]
+  repartidores: PersonalAsignable[]
+}> {
+  const datos = (await solicitar('/api/usuarios/asignables', 'consultar el personal')) as {
+    asesores?: { Id: number; Nombre: string | null }[]
+    repartidores?: { Id: number; Nombre: string | null }[]
+  } | null
+  const convertir = (lista?: { Id: number; Nombre: string | null }[]) =>
+    (lista ?? []).map((u) => ({ id: aNumero(u.Id), nombre: textoONulo(u.Nombre) ?? `Usuario #${u.Id}` }))
+  return { asesores: convertir(datos?.asesores), repartidores: convertir(datos?.repartidores) }
+}
+
+/**
+ * Asigna el asesor de ventas y/o el repartidor de un pedido (A6). Se puede asignar uno, ambos o
+ * ninguno (null quita la asignación). Solo mientras el pedido está Pendiente o Surtido.
+ *
+ *   GET /api/pedidos/:id   → el pedido actual
+ *   PUT /api/pedidos/:id   → el mismo pedido con IdAsesor e IdRepartidor
+ */
+export async function asignarPedido(
+  id: number,
+  asignacion: { idAsesor: number | null; idRepartidor: number | null },
+): Promise<void> {
+  const actual = await consultarPedido(id)
+  await solicitar(rutaPedido(id), 'guardar la asignación', {
+    metodo: 'PUT',
+    cuerpo: cuerpoActualizacion(actual, { IdAsesor: asignacion.idAsesor, IdRepartidor: asignacion.idRepartidor }),
+  })
 }

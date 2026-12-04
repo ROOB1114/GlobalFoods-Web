@@ -21,7 +21,7 @@ export type TipoPago = (typeof TIPO_PAGO)[keyof typeof TIPO_PAGO]
 export const ETIQUETAS_TIPO_PAGO: Record<TipoPago, string> = {
   [TIPO_PAGO.pendiente]: 'Pendiente',
   [TIPO_PAGO.efectivo]: 'Efectivo',
-  [TIPO_PAGO.tarjeta]: 'Tarjeta o transferencia',
+  [TIPO_PAGO.tarjeta]: 'Transferencia',
   [TIPO_PAGO.mixto]: 'Mixto',
 }
 
@@ -119,7 +119,7 @@ export function tipoDePago(efectivo: number, tarjeta: number): TipoPago {
 /** Revisa los montos: que sean válidos y que juntos sumen exactamente el total. '' si cuadran. */
 function errorDeMontos(total: number, efectivo: number | null, tarjeta: number | null): string {
   if (efectivo === null) return 'Escriba un monto válido en Efectivo.'
-  if (tarjeta === null) return 'Escriba un monto válido en Tarjeta o transferencia.'
+  if (tarjeta === null) return 'Escriba un monto válido en Transferencia.'
 
   const cobrado = aCentavos(efectivo) + aCentavos(tarjeta)
   const diferencia = aCentavos(total) - cobrado

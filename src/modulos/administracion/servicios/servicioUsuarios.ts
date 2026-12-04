@@ -5,7 +5,6 @@ const URL_API = import.meta.env.VITE_API_URL || 'http://localhost:3000'
 export interface UsuarioAPI {
   Id: number
   Usuario: string
-  Contrasena: string
   Nombre: string
   TipoUsuario: string
   Estatus: number
@@ -13,6 +12,7 @@ export interface UsuarioAPI {
 
 export interface DatosFormularioUsuario {
   usuario: string
+  /** Vacía al editar: se conserva la contraseña actual (la API guarda solo el hash, RNF-SEG-01). */
   contrasena: string
   nombre: string
   tipoUsuario: string

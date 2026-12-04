@@ -58,7 +58,7 @@ const pedidosActuales = computed(() =>
       sucursal: textoSucursal(pedido),
       registrado: pedido.fechaRegistro,
       fechaEntrega: pedido.fechaEntrega,
-      modalidad: modalidadDePedido(pedido.idSucursal, leerObservaciones(pedido.observaciones).modalidad),
+      modalidad: modalidadDePedido(pedido.idSucursal, leerObservaciones(pedido.observaciones).modalidad, pedido.modalidad),
       estado: estadoDePedido(pedido.estatus),
       metodoPago: textoMetodoPago(pedido.metodoPago),
       total: pedido.total,
@@ -541,4 +541,4 @@ const puedeRegistrarPedido = perfilPuedeRegistrarPedido()
   }
 }
 
-</style>
+</style>

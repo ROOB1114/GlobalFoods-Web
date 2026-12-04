@@ -70,18 +70,49 @@ export function obtenerNombreUsuario(): string | null {
 // <-- NUEVAS FUNCIONES PARA LOS ROLES Y EL MENÚ -->
 
 /**
- * Rol de la sesión en minúsculas ('Administrador' y 'ADMINISTRADOR' cuentan igual). Las cuentas
- * viejas de la asesora de ventas llegan como 'empleado'; es un alias de 'asesorventas', así que se
- * regresa ese nombre para que el resto de la web use uno solo. Sin rol guardado regresa '' (un rol
- * desconocido no recibe ningún permiso).
+ * Nombres con los que se dieron de alta las cuentas del asesor de ventas. "Empleado" y "Vendedor"
+ * se crearon por error; son el mismo perfil que "AsesorVentas" (Tabla 2 del documento).
  */
+const ALIAS_ASESOR_VENTAS = ['asesorventas', 'asesor_ventas', 'asesordeventas', 'empleado', 'vendedor', 'ventas']
+
+/**
+ * Normaliza un tipo de usuario como lo manda la API: sin mayúsculas, acentos ni espacios, y con los
+ * alias del asesor de ventas unificados en 'asesorventas'. Un texto vacío regresa '' (un rol
+ * desconocido no recibe ningún permiso; nunca se asume administrador).
+ */
+export function normalizarRol(tipoUsuario: string | null | undefined): string {
+  const rol = (tipoUsuario ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '')
+  if (ALIAS_ASESOR_VENTAS.includes(rol)) return 'asesorventas'
+  if (rol === 'reporte') return 'reportes'
+  return rol
+}
+
+/** Nombre del perfil para mostrar en pantalla. */
+export function etiquetaRol(tipoUsuario: string | null | undefined): string {
+  const etiquetas: Record<string, string> = {
+    administrador: 'Administrador',
+    asesorventas: 'Asesor Ventas',
+    repartidor: 'Repartidor',
+    reportes: 'Reportes',
+    almacen: 'Almacén',
+    cliente: 'Cliente',
+  }
+  const rol = normalizarRol(tipoUsuario)
+  return etiquetas[rol] ?? (tipoUsuario || 'Sin perfil')
+}
+
+/** Rol de la sesión ya normalizado (ver normalizarRol). */
 export function obtenerRolUsuario(): string {
-  const rol = (localStorage.getItem('rolUsuario') ?? '').trim().toLowerCase()
-  return rol === 'empleado' ? 'asesorventas' : rol
+  return normalizarRol(localStorage.getItem('rolUsuario'))
 }
 
 /** Roles que la web conoce (ya normalizados por obtenerRolUsuario()). */
-const ROLES_CONOCIDOS = ['administrador', 'asesorventas', 'repartidor', 'cliente', 'reporte', 'reportes']
+const ROLES_CONOCIDOS = ['administrador', 'asesorventas', 'repartidor', 'cliente', 'reportes']
 
 /** false si la API mandó un tipo de usuario que la web no reconoce: ese solo ve Inicio. */
 export function esRolReconocido(): boolean {
@@ -89,8 +120,12 @@ export function esRolReconocido(): boolean {
 }
 
 export function esRolReportes(): boolean {
-  const rol = obtenerRolUsuario()
-  return rol === 'reporte' || rol === 'reportes'
+  return obtenerRolUsuario() === 'reportes'
+}
+
+/** Solo el administrador da de alta y edita cuentas del personal (pantalla Usuarios). */
+export function esRolAdministrador(): boolean {
+  return obtenerRolUsuario() === 'administrador'
 }
 
 /** Repartidor (CU-10): solo ve la pantalla de Reparto. */
@@ -144,7 +179,7 @@ export function obtenerMenuNavegacion(): ItemNavegacion[] {
     return menuCompleto.filter(item => ['Inicio', 'Pedidos', 'Clientes', 'Reportes'].includes(item.etiqueta))
   }
 
-  if (rol === 'reporte' || rol === 'reportes') {
+  if (rol === 'reportes') {
     return menuCompleto.filter(item => ['Reportes'].includes(item.etiqueta))
   }
 
@@ -160,4 +195,4 @@ export function cerrarSesion(): void {
 
 export function haySesion(): boolean {
   return !!obtenerToken()
-}
+}

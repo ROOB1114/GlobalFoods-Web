@@ -1,6 +1,6 @@
 import { computed, ref, shallowRef } from 'vue'
 
-import { obtenerNombreUsuario } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
+import { obtenerIdUsuarioSesion, obtenerNombreUsuario } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 import { ESTATUS, sePuedeIniciarReparto } from '@/modulos/ventas/controladores/estadosPedido'
 import { normalizarTexto } from '@/modulos/ventas/controladores/formatosPedido'
 import { leerObservaciones } from '@/modulos/ventas/controladores/observacionesPedido'
@@ -66,9 +66,10 @@ export function usarReparto(opciones: { alVencerSesion: () => void }) {
   const seleccionados = ref(new Set<number>())
   const directorio = usarDirectorioPedidos()
   const nombreSesion = normalizarTexto(obtenerNombreUsuario() ?? '')
+  const idSesion = obtenerIdUsuarioSesion()
 
   function modalidad(pedido: Pedido) {
-    return modalidadDePedido(pedido.idSucursal, leerObservaciones(pedido.observaciones).modalidad)
+    return modalidadDePedido(pedido.idSucursal, leerObservaciones(pedido.observaciones).modalidad, pedido.modalidad)
   }
 
   function aPedidoReparto(pedido: Pedido): PedidoReparto {
@@ -76,18 +77,20 @@ export function usarReparto(opciones: { alVencerSesion: () => void }) {
     const sucursal = esSucursalRecoleccion(pedido.idSucursal)
       ? null
       : directorio.buscarSucursal(pedido.idCliente, pedido.idSucursal)
+    // RN-19: datos de entrega copiados al pedido; los pedidos viejos usan la sucursal actual.
+    const copia = pedido.entrega
     return {
       id: pedido.id,
       cliente: directorio.nombreCliente(pedido.idCliente),
-      sucursal: sucursal?.nombre ?? `Sucursal #${pedido.idSucursal}`,
-      telefono: sucursal?.telefono ?? null,
-      direccion: entrega.direccion ?? sucursal?.direccion ?? null,
+      sucursal: copia?.nombreSucursal ?? sucursal?.nombre ?? `Sucursal #${pedido.idSucursal}`,
+      telefono: copia?.telefono ?? sucursal?.telefono ?? null,
+      direccion: copia?.direccion ?? entrega.direccion ?? sucursal?.direccion ?? null,
       notas: entrega.notas,
       lineas: pedido.lineas,
       totalKg: pedido.totalKg,
       total: pedido.total,
       registrado: pedido.fechaRegistro,
-      tomadoPor: quienLoTomo(pedido),
+      tomadoPor: pedido.nombreRepartidor ?? quienLoTomo(pedido),
     }
   }
 
@@ -105,7 +108,12 @@ export function usarReparto(opciones: { alVencerSesion: () => void }) {
       .filter((pedido) => pedido.estatus === ESTATUS.enReparto)
       .sort(porAntiguedad)
       .map(aPedidoReparto)
-      .filter((pedido) => !pedido.tomadoPor || !nombreSesion || normalizarTexto(pedido.tomadoPor) === nombreSesion),
+      .filter((pedido) => {
+        // A6: si el pedido tiene repartidor asignado, solo lo ve ese repartidor.
+        const original = pedidos.value.find((p) => p.id === pedido.id)
+        if (original?.idRepartidor != null) return original.idRepartidor === idSesion
+        return !pedido.tomadoPor || !nombreSesion || normalizarTexto(pedido.tomadoPor) === nombreSesion
+      }),
   )
 
   /**

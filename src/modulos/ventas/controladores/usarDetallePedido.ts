@@ -32,7 +32,14 @@ export interface DetallePedido {
   sucursal: string
   /** null en recolección: ahí la vista muestra el punto de recolección. */
   direccionEntrega: string | null
+  /** Referencias de la dirección copiadas al pedido; null si no tiene. */
+  referenciasEntrega: string | null
   telefonoSucursal: string | null
+  /** Personal asignado (A6). */
+  idAsesor: number | null
+  nombreAsesor: string | null
+  idRepartidor: number | null
+  nombreRepartidor: string | null
   /** IdSucursal 0 es recolección; si no, la que diga Observaciones. */
   modalidad: ModalidadEntrega | null
   /** aaaa-mm-dd, de la API; null mientras no se registra el pago (en la web o en el sistema interno). */
@@ -97,9 +104,11 @@ export function usarDetallePedido(id: number, opciones: { alVencerSesion: () => 
     const entrega = leerObservaciones(actual.observaciones)
     const sinSucursal = esSucursalRecoleccion(actual.idSucursal)
     const sucursal = sinSucursal ? null : directorio.buscarSucursal(actual.idCliente, actual.idSucursal)
-    const modalidad = modalidadDePedido(actual.idSucursal, entrega.modalidad)
+    const modalidad = modalidadDePedido(actual.idSucursal, entrega.modalidad, actual.modalidad)
+    // RN-19: primero los datos copiados al pedido; los pedidos viejos usan la sucursal actual.
+    const copia = actual.entrega
     const direccionEntrega =
-      modalidad === 'recoleccion' ? null : (entrega.direccion ?? sucursal?.direccion ?? null)
+      modalidad === 'recoleccion' ? null : (copia?.direccion ?? entrega.direccion ?? sucursal?.direccion ?? null)
 
     return {
       id: actual.id,
@@ -107,9 +116,16 @@ export function usarDetallePedido(id: number, opciones: { alVencerSesion: () => 
       registrado: actual.fechaRegistro,
       cliente: directorio.nombreCliente(actual.idCliente),
       usuarioTelegram: directorio.usuarioTelegram(actual.idCliente),
-      sucursal: sinSucursal ? MODALIDADES.recoleccion.titulo : (sucursal?.nombre ?? `Sucursal #${actual.idSucursal}`),
+      sucursal: sinSucursal
+        ? MODALIDADES.recoleccion.titulo
+        : (copia?.nombreSucursal ?? sucursal?.nombre ?? `Sucursal #${actual.idSucursal}`),
       direccionEntrega,
-      telefonoSucursal: sucursal?.telefono ?? null,
+      referenciasEntrega: modalidad === 'recoleccion' ? null : (copia?.referencias ?? null),
+      telefonoSucursal: copia?.telefono ?? sucursal?.telefono ?? null,
+      idAsesor: actual.idAsesor,
+      nombreAsesor: actual.nombreAsesor,
+      idRepartidor: actual.idRepartidor,
+      nombreRepartidor: actual.nombreRepartidor,
       modalidad,
       fechaEntrega: actual.fechaEntrega,
       notas: entrega.notas,

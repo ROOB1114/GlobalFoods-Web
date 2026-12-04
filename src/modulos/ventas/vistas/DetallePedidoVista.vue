@@ -13,6 +13,7 @@ import {
   obtenerNombreUsuario,
   obtenerRolUsuario,
 } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
+import AsignacionPedidoVue from '@/modulos/ventas/componentes/AsignacionPedidoVue.vue'
 import AvancePedidoVue from '@/modulos/ventas/componentes/AvancePedidoVue.vue'
 import ModalCancelarPedidoVue from '@/modulos/ventas/componentes/ModalCancelarPedidoVue.vue'
 import ModalRegistrarPagoVue from '@/modulos/ventas/componentes/ModalRegistrarPagoVue.vue'
@@ -35,6 +36,7 @@ import {
 import type { PagoEntrega } from '@/modulos/ventas/controladores/pagoEntrega'
 import {
   MENSAJE_SIN_PERMISO,
+  perfilPuedeAsignar,
   perfilPuedeCancelar,
   perfilPuedeEditar,
   perfilPuedeRegistrarPago,
@@ -153,6 +155,30 @@ onMounted(() => {
 const puedeEditar = computed(
   () => !!consulta.pedido && sePuedeEditar(consulta.pedido.estado.estatus) && perfilPuedeEditar(),
 )
+
+// --- Asignación (A6) ---
+
+/** El asesor y el repartidor se asignan mientras el pedido está Pendiente o Surtido. */
+const puedeAsignar = computed(
+  () =>
+    !!consulta.pedido &&
+    (consulta.pedido.estado.estatus === ESTATUS.creado || consulta.pedido.estado.estatus === ESTATUS.surtido) &&
+    perfilPuedeAsignar(),
+)
+
+async function alGuardarAsignacion() {
+  avisar('Asignación del pedido guardada.', 'exito')
+  await consulta.cargar({ silencioso: true })
+}
+
+async function alFallarAsignacion(mensaje: string, motivo: string | null) {
+  if (motivo === 'sesion') {
+    salirPorSesionVencida(enrutador)
+    return
+  }
+  avisar(mensaje, 'error')
+  await consulta.cargar({ silencioso: true })
+}
 
 // --- Cancelar pedido ---
 
@@ -445,6 +471,17 @@ async function alConfirmarPago(pago: PagoEntrega, notas: string | null, comproba
             </div>
           </dl>
         </section>
+
+        <AsignacionPedidoVue
+          :id-pedido="id"
+          :id-asesor="consulta.pedido.idAsesor"
+          :nombre-asesor="consulta.pedido.nombreAsesor"
+          :id-repartidor="consulta.pedido.idRepartidor"
+          :nombre-repartidor="consulta.pedido.nombreRepartidor"
+          :editable="puedeAsignar"
+          @guardado="alGuardarAsignacion"
+          @error="alFallarAsignacion"
+        />
 
         <section class="tarjeta">
           <EncabezadoSeccionVue titulo="Productos" icono="caja" />
@@ -847,4 +884,4 @@ async function alConfirmarPago(pago: PagoEntrega, notas: string | null, comproba
     padding: 16px;
   }
 }
-</style>
+</style>
