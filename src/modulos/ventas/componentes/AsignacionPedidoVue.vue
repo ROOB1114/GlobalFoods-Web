@@ -9,8 +9,9 @@ import {
   type PersonalAsignable,
 } from '@/modulos/ventas/servicios/servicioPedidos'
 
-// A6 (agregado al documento): el pedido puede tener asignado un asesor de ventas, un repartidor,
-// ambos o ninguno. Se puede cambiar mientras el pedido está Pendiente o Surtido.
+// Asesor de ventas y repartidor del pedido. Quedan registrados al cerrar el pedido (Entregado): el
+// asesor es obligatorio y es el que usa el corte de caja. Después solo el administrador puede
+// corregirlos (editable = true).
 
 const props = defineProps<{
   idPedido: number
@@ -46,7 +47,9 @@ watch(
   },
 )
 
-const hayCambios = computed(() => asesor.value !== props.idAsesor || repartidor.value !== props.idRepartidor)
+const hayCambios = computed(
+  () => asesor.value !== null && (asesor.value !== props.idAsesor || repartidor.value !== props.idRepartidor),
+)
 
 /** Si el asignado ya no está activo, se conserva en la lista para no perderlo al guardar. */
 function conAsignado(lista: PersonalAsignable[], id: number | null, nombre: string | null) {
@@ -119,7 +122,7 @@ async function guardar() {
       <label class="asignacion__campo">
         <span class="asignacion__etiqueta">Asesor de ventas</span>
         <select v-model="asesor" class="asignacion__lista" :disabled="cargandoPersonal || guardando">
-          <option :value="null">{{ SIN_ASIGNAR }}</option>
+          <option :value="null" disabled>Seleccione el asesor de ventas</option>
           <option v-for="opcion in opcionesAsesor" :key="opcion.id" :value="opcion.id">{{ opcion.nombre }}</option>
         </select>
       </label>

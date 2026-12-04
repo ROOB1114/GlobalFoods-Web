@@ -208,6 +208,8 @@ interface PagoPedidoAPI {
   IdComprobante?: number
   /** Referencia de la tarjeta o transferencia (RN-12); solo si se escribió. */
   ReferenciasPago?: string
+  /** Asesor de ventas del pedido; obligatorio cuando no cobra el propio asesor. */
+  IdAsesor?: number
 }
 
 export type MotivoErrorPedidos =
@@ -693,6 +695,7 @@ export async function registrarPago(
   pago: PagoEntrega,
   notas: string | null = null,
   comprobante: File | null = null,
+  idAsesor: number | null = null,
 ): Promise<void> {
   if (pago.tipo === TIPO_PAGO.pendiente) throw rechazo('Escriba cuánto se cobró antes de registrar el pago.')
   if (pago.tipo === TIPO_PAGO.mixto && !PAGO_MIXTO_DISPONIBLE) throw rechazo(MENSAJE_MIXTO_NO_DISPONIBLE)
@@ -743,6 +746,7 @@ export async function registrarPago(
     FechaPago: fechaHoyEntero(),
     ...(idComprobante === null ? {} : { IdComprobante: idComprobante }),
     ...(referencia === '' ? {} : { ReferenciasPago: referencia }),
+    ...(idAsesor === null ? {} : { IdAsesor: idAsesor }),
   }
 
   try {

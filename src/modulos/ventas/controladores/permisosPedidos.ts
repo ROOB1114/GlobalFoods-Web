@@ -49,8 +49,8 @@ export function perfilPuedeRegistrarPago(): boolean {
   return PERFILES_QUE_REGISTRAN_PAGO.includes(obtenerRolUsuario())
 }
 
-/** A6: asignar asesor de ventas y repartidor al pedido (agregado al documento). */
-const PERFILES_QUE_ASIGNAN = ['asesorventas', 'administrador']
+/** Corregir el asesor de ventas y el repartidor de un pedido Entregado: solo el administrador. */
+const PERFILES_QUE_ASIGNAN = ['administrador']
 
 export function perfilPuedeAsignar(): boolean {
   return PERFILES_QUE_ASIGNAN.includes(obtenerRolUsuario())

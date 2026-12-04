@@ -160,12 +160,17 @@ async function alFallarCambio(error: unknown, mensajeError: string) {
   avisar(mensajeError, 'error')
 }
 
-async function alConfirmarEntrega(pago: PagoEntrega, notas: string | null, comprobante: File | null) {
+async function alConfirmarEntrega(
+  pago: PagoEntrega,
+  notas: string | null,
+  comprobante: File | null,
+  idAsesor: number | null,
+) {
   const pedido = pedidoEnVentana.value
   if (!pedido) return
   enviando.value = true
   try {
-    await registrarPago(pedido.id, pago, notas, comprobante)
+    await registrarPago(pedido.id, pago, notas, comprobante, idAsesor)
     mostrarEntrega.value = false
     avisar(MENSAJES.entregado(`#${pedido.id}`), 'exito')
     await reparto.cargar({ silencioso: true })
@@ -353,6 +358,7 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
     :total="pedidoEnVentana?.total ?? 0"
     :notas="pedidoEnVentana?.notas ?? ''"
     :enviando="enviando"
+    :id-asesor="pedidoEnVentana?.idAsesor ?? null"
     @cerrar="mostrarEntrega = false"
     @confirmar="alConfirmarEntrega"
   />
