@@ -394,7 +394,7 @@ async function alConfirmarPago(
           <IconoVue nombre="alerta" :tamano="18" />
           Este pedido fue cancelado. Ya no aparece en las listas de almacén ni de reparto.
         </p>
-        <AvancePedidoVue v-else :estatus="consulta.pedido.estado.estatus" />
+        <AvancePedidoVue v-else :estatus="consulta.pedido.estado.estatus" :modalidad="consulta.pedido.modalidad" />
 
         <section class="tarjeta">
           <EncabezadoSeccionVue titulo="Cliente y entrega" icono="clientes" />

@@ -14,6 +14,29 @@ import type { DatosRegistroPedido, ModalidadEntrega } from '@/modulos/ventas/int
 // La lectura también reconoce "Dir: {dirección}" (a domicilio, antes de las notas), aunque hoy
 // Nuevo pedido no lo escribe.
 
+// La app móvil agrega a Observaciones un bloque de datos para ella misma:
+//   "[GlobalFoods:Entrega:v1] {"clientName":"…","method":"Dirección",…}"
+// No es texto para las personas: leerObservaciones() lo quita de las notas y reemplazarNotas() /
+// conservarDatosApp() lo vuelven a pegar al guardar, para que la app no pierda sus datos.
+const DATOS_APP = /\s*\[GlobalFoods:[A-Za-z]+:v\d+\]\s*(\{[\s\S]*\})?/
+
+/** Separa el bloque de datos de la app móvil (si viene) del resto del texto. */
+function separarDatosApp(texto: string | null): { texto: string; datosApp: string | null } {
+  const completo = texto ?? ''
+  const encontrado = DATOS_APP.exec(completo)
+  if (!encontrado) return { texto: completo, datosApp: null }
+  return {
+    texto: (completo.slice(0, encontrado.index) + completo.slice(encontrado.index + encontrado[0].length)).trim(),
+    datosApp: encontrado[0].trim(),
+  }
+}
+
+/** Vuelve a pegar al final el bloque de datos de la app móvil que traía `anterior`, si traía. */
+export function conservarDatosApp(anterior: string | null, nuevo: string): string {
+  const { datosApp } = separarDatosApp(anterior)
+  return datosApp ? [nuevo.trim(), datosApp].filter(Boolean).join(' ') : nuevo
+}
+
 const SEPARADOR = ' · '
 const PREFIJO_DIRECCION = 'Dir: '
 /** Lo escribían los pedidos anteriores y la app móvil; se deja en las notas. */
@@ -53,10 +76,11 @@ interface PartesObservaciones {
 }
 
 function separar(texto: string | null): PartesObservaciones {
-  const completo = texto?.trim() ?? ''
+  const completo = separarDatosApp(texto).texto.trim()
   const [primera = '', ...resto] = completo.split(SEPARADOR)
   const modalidad = (Object.keys(MODALIDAD_EN_TEXTO) as ModalidadEntrega[]).find(
-    (clave) => MODALIDAD_EN_TEXTO[clave] === primera,
+    // La app móvil escribe "A Domicilio": se compara sin mayúsculas.
+    (clave) => MODALIDAD_EN_TEXTO[clave].toLowerCase() === primera.trim().toLowerCase(),
   )
 
   if (!modalidad) return { modalidad: null, fecha: null, parteDireccion: null, notas: completo }
@@ -106,8 +130,11 @@ export function leerObservaciones(texto: string | null): ObservacionesPedido {
 export function reemplazarNotas(texto: string | null, notas: string): string {
   const partes = separar(texto)
   const nuevas = notas.trim()
-  if (!partes.modalidad) return nuevas
-  return [MODALIDAD_EN_TEXTO[partes.modalidad], partes.fecha, partes.parteDireccion, nuevas || null]
-    .filter((parte): parte is string => !!parte)
-    .join(SEPARADOR)
+  if (!partes.modalidad) return conservarDatosApp(texto, nuevas)
+  return conservarDatosApp(
+    texto,
+    [MODALIDAD_EN_TEXTO[partes.modalidad], partes.fecha, partes.parteDireccion, nuevas || null]
+      .filter((parte): parte is string => !!parte)
+      .join(SEPARADOR),
+  )
 }

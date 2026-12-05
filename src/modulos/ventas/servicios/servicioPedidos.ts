@@ -13,6 +13,7 @@ import { fechaHoyIso } from '@/modulos/ventas/controladores/formatosPedido'
 import { METODO_PAGO } from '@/modulos/ventas/controladores/metodosPago'
 import {
   armarObservaciones,
+  conservarDatosApp,
   leerObservaciones,
   reemplazarNotas,
 } from '@/modulos/ventas/controladores/observacionesPedido'
@@ -552,6 +553,16 @@ export interface ResultadoInicioReparto {
   iniciados: number[]
   /** Folios que no se pudieron pasar (p. ej. la API los rechazó a medio camino). */
   fallidos: number[]
+  /** De los fallidos, los que otro repartidor tomó entre la consulta y el cambio (409 de la API). */
+  tomados: number[]
+}
+
+/** Mensaje de A2 cuando otro repartidor ya tomó uno o varios pedidos. */
+export function mensajePedidosTomados(folios: number[]): string {
+  const lista = folios.map((id) => `#${id}`)
+  return lista.length === 1
+    ? `El pedido ${lista[0]} ya fue tomado por otro repartidor.`
+    : `Los pedidos ${lista.join(', ')} ya fueron tomados por otro repartidor.`
 }
 
 /**
@@ -564,25 +575,33 @@ export interface ResultadoInicioReparto {
  *   PUT /api/pedidos/:id   (cada uno)  → el mismo pedido con Estatus 3
  */
 export async function iniciarReparto(ids: number[]): Promise<ResultadoInicioReparto> {
-  const actuales = await Promise.all(ids.map((id) => consultarPedido(id)))
+  // La API le responde 404 al repartidor por un pedido que ya es de otro repartidor (solo le deja
+  // ver los disponibles y los suyos): eso también es "ya fue tomado" (PU-10-A).
+  const consultas = await Promise.all(
+    ids.map(async (id) => {
+      try {
+        return { id, pedido: await consultarPedido(id) }
+      } catch (error) {
+        if (error instanceof ErrorPedidos && error.motivo === 'no_encontrado') return { id, pedido: null }
+        throw error
+      }
+    }),
+  )
 
   const idSesion = obtenerIdUsuarioSesion()
-  const tomados = actuales.filter(
-    (pedido) =>
+  const tomados = consultas.filter(
+    ({ pedido }) =>
+      pedido === null ||
       !sePuedeIniciarReparto(aNumero(pedido.Estatus), modalidadDeConsultado(pedido)) ||
       // A6: asignado a otro repartidor.
       (pedido.IdRepartidor != null && aNumero(pedido.IdRepartidor) !== idSesion),
   )
   if (tomados.length > 0) {
-    const folios = tomados.map((pedido) => `#${aNumero(pedido.Id)}`)
-    throw rechazo(
-      folios.length === 1
-        ? `El pedido ${folios[0]} ya fue tomado por otro repartidor.`
-        : `Los pedidos ${folios.join(', ')} ya fueron tomados por otro repartidor.`,
-    )
+    throw rechazo(mensajePedidosTomados(tomados.map(({ id }) => id)))
   }
+  const actuales = consultas.map(({ pedido }) => pedido as PedidoConsultadoAPI)
 
-  const resultado: ResultadoInicioReparto = { iniciados: [], fallidos: [] }
+  const resultado: ResultadoInicioReparto = { iniciados: [], fallidos: [], tomados: [] }
   for (const actual of actuales) {
     const id = aNumero(actual.Id)
     try {
@@ -599,6 +618,10 @@ export async function iniciarReparto(ids: number[]): Promise<ResultadoInicioRepa
         return resultado
       }
       resultado.fallidos.push(id)
+      // 409/404: otro repartidor lo tomó entre la consulta y el cambio.
+      if (error instanceof ErrorPedidos && (error.estadoHttp === 409 || error.motivo === 'no_encontrado')) {
+        resultado.tomados.push(id)
+      }
     }
   }
   return resultado
@@ -775,7 +798,7 @@ export async function actualizarPedido(id: number, datos: DatosRegistroPedido): 
       Modalidad: modalidadParaApi(datos.modalidad),
       TotalKG: datos.totalKg,
       Total: datos.total,
-      Observaciones: armarObservaciones(datos),
+      Observaciones: conservarDatosApp(actual.Observaciones ?? null, armarObservaciones(datos)),
       lineas: datos.productos.map(aLineaPedidoAPI),
     }),
   })

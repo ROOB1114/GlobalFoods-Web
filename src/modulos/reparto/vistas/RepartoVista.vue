@@ -29,6 +29,7 @@ import { usarActualizacionPeriodica } from '@/modulos/ventas/controladores/usarA
 import {
   ErrorPedidos,
   iniciarReparto,
+  mensajePedidosTomados,
   registrarEntregaNoRealizada,
   registrarPago,
 } from '@/modulos/ventas/servicios/servicioPedidos'
@@ -49,8 +50,15 @@ const MENSAJES = {
     folios.length === 1
       ? `Pedido #${folios[0]} en reparto.`
       : `${folios.length} pedidos en reparto: ${folios.map((id) => `#${id}`).join(', ')}.`,
-  fallidos: (folios: number[]) =>
-    `No se pudo iniciar el reparto de ${folios.map((id) => `#${id}`).join(', ')}. Intente nuevamente.`,
+  fallidos: (folios: number[], tomados: number[]) => {
+    const otros = folios.filter((id) => !tomados.includes(id))
+    return [
+      tomados.length > 0 ? mensajePedidosTomados(tomados) : '',
+      otros.length > 0 ? `No se pudo iniciar el reparto de ${otros.map((id) => `#${id}`).join(', ')}. Intente nuevamente.` : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+  },
   entregado: (folio: string) => `Entrega registrada. El pedido ${folio} quedó Entregado.`,
   noEntregado: (folio: string) => `Entrega no realizada registrada. El pedido ${folio} regresó a Surtido.`,
 }
@@ -84,8 +92,8 @@ async function alIniciarReparto() {
     if (resultado.fallidos.length > 0) {
       avisar(
         resultado.iniciados.length > 0
-          ? `${MENSAJES.iniciados(resultado.iniciados)} ${MENSAJES.fallidos(resultado.fallidos)}`
-          : MENSAJES.fallidos(resultado.fallidos),
+          ? `${MENSAJES.iniciados(resultado.iniciados)} ${MENSAJES.fallidos(resultado.fallidos, resultado.tomados)}`
+          : MENSAJES.fallidos(resultado.fallidos, resultado.tomados),
         'error',
       )
     } else {
