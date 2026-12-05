@@ -230,7 +230,7 @@ const cancelacionesPeriodo = computed(() =>
       const nota = leerObservaciones(pedido.observaciones).notas
       return {
         id: pedido.id,
-        cliente: directorio.nombreCliente(pedido.idCliente),
+        cliente: directorio.nombreCliente(pedido.idCliente, pedido.nombreCliente),
         fecha: eventoCancelacion
           ? formatearFechaHoraEvento(eventoCancelacion.fechaHora)
           : formatearFecha(pedido.fechaRegistro),
@@ -261,7 +261,7 @@ const entregasFallidasPeriodo = computed(() => {
         registros.push({
           clave: `${pedido.id}-${evento.id}`,
           id: pedido.id,
-          cliente: directorio.nombreCliente(pedido.idCliente),
+          cliente: directorio.nombreCliente(pedido.idCliente, pedido.nombreCliente),
           fecha: formatearFechaHoraEvento(evento.fechaHora),
           usuario: evento.usuario,
           motivo: evento.motivo || 'Sin motivo especificado',
@@ -285,7 +285,7 @@ const pedidosTablaResumen = computed(() => {
 
   return base.map((pedido) => ({
     id: pedido.id,
-    cliente: directorio.nombreCliente(pedido.idCliente),
+    cliente: directorio.nombreCliente(pedido.idCliente, pedido.nombreCliente),
     fecha: pedido.fechaRegistro || pedido.fechaEntrega || '',
     estado: estadoDePedido(pedido.estatus),
     formaPago: textoMetodoPago(pedido.metodoPago) ?? SIN_DATO,
@@ -324,7 +324,7 @@ const ventasEntregadasHoyTodas = computed(() =>
       const responsable = obtenerResponsableEntrega(pedido)
       return {
         id: pedido.id,
-        cliente: directorio.nombreCliente(pedido.idCliente),
+        cliente: directorio.nombreCliente(pedido.idCliente, pedido.nombreCliente),
         fecha: pedido.fechaEntrega || pedido.fechaRegistro,
         totalKg: pedido.totalKg,
         total: pedido.total,

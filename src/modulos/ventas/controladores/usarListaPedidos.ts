@@ -108,7 +108,7 @@ export function usarListaPedidos(opciones: OpcionesListaPedidos) {
   // Derivados
   const pedidosResueltos = computed(() =>
     pedidos.value.map((pedido) => {
-      const cliente = esCliente ? '' : directorio.nombreCliente(pedido.idCliente)
+      const cliente = esCliente ? '' : directorio.nombreCliente(pedido.idCliente, pedido.nombreCliente)
       const sucursal = textoSucursal(pedido)
       return {
         pedido,

@@ -83,7 +83,7 @@ export function usarReparto(opciones: { alVencerSesion: () => void }) {
     const copia = pedido.entrega
     return {
       id: pedido.id,
-      cliente: directorio.nombreCliente(pedido.idCliente),
+      cliente: directorio.nombreCliente(pedido.idCliente, pedido.nombreCliente),
       sucursal: copia?.nombreSucursal ?? sucursal?.nombre ?? `Sucursal #${pedido.idSucursal}`,
       telefono: copia?.telefono ?? sucursal?.telefono ?? null,
       direccion: copia?.direccion ?? entrega.direccion ?? sucursal?.direccion ?? null,

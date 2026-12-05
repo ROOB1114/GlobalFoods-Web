@@ -1,5 +1,5 @@
 import { onUnmounted, shallowRef } from 'vue'
-import { obtenerNombreUsuario, obtenerRolUsuario } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
+import { esRolRepartidor, obtenerNombreUsuario, obtenerRolUsuario } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 import type { SucursalCliente } from '@/modulos/ventas/interfaces/cliente'
 import {
   descartarClientesEnMemoria,
@@ -28,7 +28,8 @@ export function usarDirectorioPedidos() {
   const telegramPorCliente = shallowRef(new Map<number, string | null>())
 
   async function cargarClientes() {
-    if (esCliente) return
+    // El repartidor no tiene permiso para el catálogo de clientes: usa el nombre que trae el pedido.
+    if (esCliente || esRolRepartidor()) return
     try {
       nombresClientes.value = await obtenerNombresClientes()
       return
@@ -87,11 +88,15 @@ export function usarDirectorioPedidos() {
     return telegramPorCliente.value.get(idCliente) ?? null
   }
 
-  function nombreCliente(idCliente: number): string {
+  /**
+   * Nombre para mostrar. `nombreDelPedido` es el que manda la API con el pedido: se usa cuando el
+   * catálogo de clientes no lo tiene (el repartidor no puede consultarlo).
+   */
+  function nombreCliente(idCliente: number, nombreDelPedido?: string | null): string {
     if (esCliente) return obtenerNombreUsuario() || `Cliente #${idCliente}`
     const cliente = nombresClientes.value.get(idCliente)
-    if (!cliente) return `Cliente #${idCliente}`
-    return cliente.activo ? cliente.nombre : `${cliente.nombre} (inactivo)`
+    if (cliente) return cliente.activo ? cliente.nombre : `${cliente.nombre} (inactivo)`
+    return nombreDelPedido || `Cliente #${idCliente}`
   }
 
   /** undefined mientras se consultan las sucursales del cliente; null si no se encontró. */

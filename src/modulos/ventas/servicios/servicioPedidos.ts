@@ -130,6 +130,8 @@ interface PedidoConsultadoAPI {
   ReferenciasEntrega?: string | null
   IdRepartidor?: number | null
   NombreRepartidor?: string | null
+  /** Nombre del cliente resuelto por la API (lo ve también el repartidor, sin clientes:read). */
+  NombreCliente?: string | null
   IdAsesor?: number | null
   NombreAsesor?: string | null
   lineas?: LineaConsultadaAPI[]
@@ -433,6 +435,7 @@ function aPedido(pedido: PedidoConsultadoAPI): Pedido {
   return {
     id: aNumero(pedido.Id),
     idCliente: aNumero(pedido.IdCliente),
+    nombreCliente: textoONulo(pedido.NombreCliente),
     idSucursal: aNumero(pedido.IdSucursal),
     nombreSucursal: pedido.NombreSucursal ? String(pedido.NombreSucursal).trim() : null,
     fechaRegistro: fechaIsoDeEntero(pedido.Fecha),
