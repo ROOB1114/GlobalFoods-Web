@@ -114,7 +114,7 @@ export function usarDetallePedido(id: number, opciones: { alVencerSesion: () => 
       id: actual.id,
       estado: estadoDePedido(actual.estatus),
       registrado: actual.fechaRegistro,
-      cliente: directorio.nombreCliente(actual.idCliente),
+      cliente: directorio.nombreCliente(actual.idCliente, actual.nombreCliente),
       usuarioTelegram: directorio.usuarioTelegram(actual.idCliente),
       sucursal: sinSucursal
         ? MODALIDADES.recoleccion.titulo

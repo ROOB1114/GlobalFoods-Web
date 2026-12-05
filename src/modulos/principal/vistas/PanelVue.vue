@@ -54,7 +54,7 @@ const pedidosActuales = computed(() =>
     .filter((pedido) => ESTATUS_EN_CURSO.has(pedido.estatus))
     .map((pedido) => ({
       id: pedido.id,
-      cliente: directorio.nombreCliente(pedido.idCliente),
+      cliente: directorio.nombreCliente(pedido.idCliente, pedido.nombreCliente),
       sucursal: textoSucursal(pedido),
       registrado: pedido.fechaRegistro,
       fechaEntrega: pedido.fechaEntrega,

@@ -85,6 +85,8 @@ export interface RespuestaRegistroPedido {
 export interface Pedido {
   id: number
   idCliente: number
+  /** Nombre del cliente que manda la API con el pedido; null si no lo trae (versiones anteriores). */
+  nombreCliente?: string | null
   /** 0 en los pedidos de recolección (ver controladores/puntoRecoleccion.ts). */
   idSucursal: number
   /** Fecha de registro, aaaa-mm-dd (la API no guarda la hora); vacía si la API trae una fecha no válida. */
