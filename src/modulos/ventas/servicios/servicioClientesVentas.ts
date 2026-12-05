@@ -102,6 +102,34 @@ function clientesActivosEnMemoria(): Promise<Cliente[]> {
   return clientesEnMemoria
 }
 
+/** Cliente tal como llega de GET /api/clientes (activos e inactivos); aquí solo se leen estos campos. */
+interface ClienteListaAPI {
+  Id: number
+  Nombre: string
+  Estatus: number
+}
+
+/** Nombre de un cliente y si sigue activo, para mostrar pedidos ya registrados. */
+export interface NombreCliente {
+  nombre: string
+  activo: boolean
+}
+
+/**
+ * Nombres de todos los clientes, activos e inactivos, por Id. Para mostrar pedidos ya
+ * registrados: un pedido conserva su cliente aunque después se haya dado de baja.
+ *
+ *   GET /api/clientes
+ *   Authorization: Bearer <token>   (clientes:read: administrador, asesor de ventas y reportes)
+ *   200 → [{ Id, Usuario, Nombre, Telefono, Estatus, UsuarioTelegram }]
+ */
+export async function obtenerNombresClientes(): Promise<Map<number, NombreCliente>> {
+  const clientes = await consultarLista<ClienteListaAPI>('/api/clientes', 'los clientes')
+  return new Map(
+    clientes.map((cliente) => [cliente.Id, { nombre: cliente.Nombre.trim(), activo: cliente.Estatus === ESTATUS_ACTIVO }]),
+  )
+}
+
 /** Descarta los clientes en memoria; la siguiente consulta los vuelve a pedir a la API. */
 export function descartarClientesEnMemoria() {
   clientesEnMemoria = null
@@ -115,8 +143,6 @@ export function descartarClientesEnMemoria() {
  *   Authorization: Bearer <token>
  *   200 → [{ Id, Nombre }] (todos los activos)
  *   4xx/5xx → { error: string }
- *
- * No usar GET /api/clientes: regresa las contraseñas de los clientes.
  */
 export async function obtenerClientesActivos(): Promise<Cliente[]> {
   return (await clientesActivosEnMemoria()).map((cliente) => ({ ...cliente }))
