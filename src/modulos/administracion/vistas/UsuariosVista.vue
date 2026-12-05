@@ -247,5 +247,35 @@ const confirmarEliminacion = async () => {
   gap: 6px;
 }
 
+/* Mismo estilo que los botones de la columna Cambios en Clientes. */
+.btn-accion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
 
+.btn-accion--editar {
+  background: var(--gf-borde);
+  color: var(--gf-texto-tenue);
+}
+
+.btn-accion--editar:hover {
+  background: color-mix(in srgb, var(--gf-borde) 80%, var(--gf-texto));
+}
+
+.btn-accion--eliminar {
+  background: var(--gf-cancelado-bg);
+  color: var(--gf-cancelado-fg);
+}
+
+.btn-accion--eliminar:hover {
+  background: color-mix(in srgb, var(--gf-cancelado-bg) 80%, var(--gf-cancelado-fg));
+}
 </style>
