@@ -22,6 +22,16 @@ const error = ref(ruta.query.sesion === 'expirada' ? 'Su sesión expiró. Inicie
 // ?sesion=cerrada: el usuario cerró sesión manualmente (CU-02 paso 5).
 const aviso = ref(ruta.query.sesion === 'cerrada' ? 'Sesión cerrada correctamente.' : '')
 
+// No hay restablecimiento por correo: el administrador cambia la contraseña desde Usuarios o
+// Clientes cuando el usuario lo pide al área de sistemas.
+const MENSAJE_OLVIDO_CONTRASENA =
+  'Para restablecer su contraseña, comuníquese con el área de sistemas de Global Foods México.'
+
+function alOlvidarContrasena() {
+  error.value = ''
+  aviso.value = MENSAJE_OLVIDO_CONTRASENA
+}
+
 const iniciarSesion = async () => {
   error.value = ''
   aviso.value = ''
@@ -82,7 +92,11 @@ const iniciarSesion = async () => {
             :deshabilitado="cargando"
           >
             <template #accion>
-              <button type="button" class="inicio-sesion__enlace inicio-sesion__enlace--chico">
+              <button
+                type="button"
+                class="inicio-sesion__enlace inicio-sesion__enlace--chico"
+                @click="alOlvidarContrasena"
+              >
                 ¿Olvidó su contraseña?
               </button>
             </template>

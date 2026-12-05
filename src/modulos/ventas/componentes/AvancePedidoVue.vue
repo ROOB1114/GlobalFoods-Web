@@ -6,16 +6,25 @@
 import { computed } from 'vue'
 
 import IconoVue from '@/componentes/IconoVue.vue'
-import { ESTADOS_PEDIDO } from '@/modulos/ventas/controladores/estadosPedido'
+import { ESTADOS_PEDIDO, ESTATUS } from '@/modulos/ventas/controladores/estadosPedido'
+import type { ModalidadEntrega } from '@/modulos/ventas/interfaces/pedido'
 
 interface Props {
   estatus: number
+  /** En recolección en congeladora el pedido no pasa por En reparto: ese paso no se muestra. */
+  modalidad?: ModalidadEntrega | null
 }
 
 const props = defineProps<Props>()
 
+const pasos = computed(() =>
+  props.modalidad === 'recoleccion'
+    ? ESTADOS_PEDIDO.filter((estado) => estado.estatus !== ESTATUS.enReparto)
+    : ESTADOS_PEDIDO,
+)
+
 /** -1 si el estatus no es uno de los conocidos: ningún paso queda marcado. */
-const indiceActual = computed(() => ESTADOS_PEDIDO.findIndex((estado) => estado.estatus === props.estatus))
+const indiceActual = computed(() => pasos.value.findIndex((estado) => estado.estatus === props.estatus))
 
 function situacion(indice: number): 'hecho' | 'actual' | 'siguiente' {
   if (indice < indiceActual.value) return 'hecho'
@@ -26,7 +35,7 @@ function situacion(indice: number): 'hecho' | 'actual' | 'siguiente' {
 <template>
   <ol class="avance" aria-label="Avance del pedido">
     <li
-      v-for="(estado, indice) in ESTADOS_PEDIDO"
+      v-for="(estado, indice) in pasos"
       :key="estado.estatus"
       class="avance__paso"
       :class="`avance__paso--${situacion(indice)}`"

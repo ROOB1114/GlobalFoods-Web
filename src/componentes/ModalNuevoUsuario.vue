@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import logo from '@/recursos/logo-transparente.png'
 import BotonVue from '@/componentes/BotonVue.vue'
 import CampoTextoVue from '@/componentes/CampoTextoVue.vue'
@@ -62,6 +62,13 @@ watch(
   },
   { immediate: true }
 )
+
+// Escape cierra la ventana, igual que Cancelar.
+function alPresionarTecla(evento: KeyboardEvent) {
+  if (evento.key === 'Escape' && props.mostrar) emit('cerrar')
+}
+onMounted(() => document.addEventListener('keydown', alPresionarTecla))
+onBeforeUnmount(() => document.removeEventListener('keydown', alPresionarTecla))
 
 const handleGuardar = () => {
   emit('guardar', {
@@ -153,6 +160,7 @@ const handleGuardar = () => {
             </label>
 
             <div class="modal__boton-wrap">
+              <BotonVue tipo="button" variante="secundario" @click="emit('cerrar')">Cancelar</BotonVue>
               <BotonVue
                 tipo="submit"
                 variante="primario"
@@ -293,6 +301,9 @@ const handleGuardar = () => {
 }
 
 .modal__boton-wrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
   margin-top: 8px;
 }
 </style>
