@@ -65,6 +65,15 @@ export function urlMapsDireccion(direccion: string): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(direccion.trim())}`
 }
 
+/**
+ * Nombre de una sucursal para mostrar: "Sucursal Centro". Si el nombre ya empieza con la palabra
+ * sucursal ("Sucursal Libertad"), se deja tal cual para no mostrar "Sucursal Sucursal Libertad".
+ */
+export function etiquetaSucursal(nombre: string): string {
+  const limpio = nombre.trim()
+  return /^sucursal\b/i.test(limpio) ? limpio : `Sucursal ${limpio}`
+}
+
 /** Minúsculas y sin acentos, para comparar sin importar cómo se escribió. */
 export function normalizarTexto(texto: string): string {
   return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()

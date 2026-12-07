@@ -122,8 +122,9 @@ function limpiarFormulario() {
   pedido.cargarInventario()
 }
 
-// Tras registrar el formulario ya está limpio, así que no pide confirmar el descarte.
+// El pedido ya se registró: salir no pide confirmar el descarte.
 function irAlOrigen() {
+  salidaConfirmada = true
   enrutador.push(origen.value.ruta)
 }
 

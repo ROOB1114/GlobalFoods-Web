@@ -12,7 +12,7 @@ import {obtenerCatalogoCliente, obtenerInventarioActual, type ArticuloInventario
 import {obtenerMenuNavegacion, obtenerNombreUsuario, obtenerRolUsuario} from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 import { ESTATUS, estadoDePedido } from '@/modulos/ventas/controladores/estadosPedido'
 import { perfilPuedeRegistrarPedido } from '@/modulos/ventas/controladores/permisosPedidos'
-import { MODALIDADES, formatearFecha, formatearKg, formatearMoneda } from '@/modulos/ventas/controladores/formatosPedido'
+import { MODALIDADES, etiquetaSucursal, formatearFecha, formatearKg, formatearMoneda } from '@/modulos/ventas/controladores/formatosPedido'
 import { textoMetodoPago } from '@/modulos/ventas/controladores/metodosPago'
 import { leerObservaciones } from '@/modulos/ventas/controladores/observacionesPedido'
 import { esSucursalRecoleccion, modalidadDePedido } from '@/modulos/ventas/controladores/puntoRecoleccion'
@@ -46,7 +46,7 @@ function textoSucursal(pedido: Pedido): string {
   if (esSucursalRecoleccion(pedido.idSucursal)) return MODALIDADES.recoleccion.titulo
   const sucursal = directorio.buscarSucursal(pedido.idCliente, pedido.idSucursal)
   if (sucursal === undefined) return 'Sucursal …'
-  return sucursal ? `Sucursal ${sucursal.nombre}` : `Sucursal #${pedido.idSucursal}`
+  return sucursal ? etiquetaSucursal(sucursal.nombre) : `Sucursal #${pedido.idSucursal}`
 }
 
 const pedidosActuales = computed(() =>

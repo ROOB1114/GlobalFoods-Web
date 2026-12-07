@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { estadoDePedido, type EstadoPantalla } from '@/modulos/ventas/controladores/estadosPedido'
-import { MODALIDADES, normalizarTexto } from '@/modulos/ventas/controladores/formatosPedido'
+import { MODALIDADES, etiquetaSucursal, normalizarTexto } from '@/modulos/ventas/controladores/formatosPedido'
 import { textoMetodoPago } from '@/modulos/ventas/controladores/metodosPago'
 import { leerObservaciones } from '@/modulos/ventas/controladores/observacionesPedido'
 import { esSucursalRecoleccion, modalidadDePedido } from '@/modulos/ventas/controladores/puntoRecoleccion'
@@ -99,10 +99,10 @@ export function usarListaPedidos(opciones: OpcionesListaPedidos) {
   // Helpers internos
   function textoSucursal(pedido: Pedido): string {
     if (esSucursalRecoleccion(pedido.idSucursal)) return MODALIDADES.recoleccion.titulo
-    if (pedido.nombreSucursal) return `Sucursal ${pedido.nombreSucursal}`
+    if (pedido.nombreSucursal) return etiquetaSucursal(pedido.nombreSucursal)
     const sucursal = directorio.buscarSucursal(pedido.idCliente, pedido.idSucursal)
     if (sucursal === undefined) return 'Sucursal …'
-    return sucursal ? `Sucursal ${sucursal.nombre}` : `Sucursal #${pedido.idSucursal}`
+    return sucursal ? etiquetaSucursal(sucursal.nombre) : `Sucursal #${pedido.idSucursal}`
   }
 
   // Derivados

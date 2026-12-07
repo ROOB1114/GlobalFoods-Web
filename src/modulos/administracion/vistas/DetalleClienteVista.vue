@@ -34,6 +34,7 @@ import {
 import { ESTATUS, estadoDePedido } from '@/modulos/ventas/controladores/estadosPedido'
 import {
   MODALIDADES,
+  etiquetaSucursal,
   formatearFecha,
   formatearKg,
   formatearMoneda,
@@ -208,7 +209,7 @@ const filasPedidos = computed(() =>
   pedidosFiltrados.value.map((ped) => ({
     id: ped.id,
     // RN-19: el nombre copiado al pedido; los pedidos viejos usan la sucursal actual.
-    sucursal: ped.entrega?.nombreSucursal ? `Sucursal ${ped.entrega.nombreSucursal}` : obtenerNombreSucursal(ped.idSucursal),
+    sucursal: ped.entrega?.nombreSucursal ? etiquetaSucursal(ped.entrega.nombreSucursal) : obtenerNombreSucursal(ped.idSucursal),
     registrado: ped.fechaRegistro,
     fechaEntrega: ped.fechaEntrega,
     modalidad: modalidadDePedido(ped.idSucursal, leerObservaciones(ped.observaciones).modalidad, ped.modalidad),
@@ -233,7 +234,7 @@ async function avisar(texto: string, variante: 'error' | 'exito') {
 function obtenerNombreSucursal(idSucursal: number): string {
   if (esSucursalRecoleccion(idSucursal)) return MODALIDADES.recoleccion.titulo
   const sucursal = sucursales.value.find((s) => s.Id === idSucursal)
-  return sucursal ? `Sucursal ${sucursal.NombreSucursal}` : `Sucursal #${idSucursal}`
+  return sucursal ? etiquetaSucursal(sucursal.NombreSucursal) : `Sucursal #${idSucursal}`
 }
 
 function formatearProductos(lineas: LineaPedido[]): string[] {
@@ -491,7 +492,7 @@ async function guardarSucursal(datos: DatosFormularioSucursal) {
     await avisar(
       esEdicion
         ? MENSAJES.sucursalActualizada
-        : `Sucursal ${datos.nombreSucursal} registrada correctamente.`,
+        : `${etiquetaSucursal(datos.nombreSucursal)} registrada correctamente.`,
       'exito',
     )
   } catch (err: unknown) {
