@@ -1,26 +1,29 @@
 <script setup lang="ts">
 // Reparto (CU-10, RF-REP-01 y RF-REP-02), para el perfil repartidor. Pensada también para el
-// navegador del teléfono.
-// - Listos para reparto: pedidos Surtidos a domicilio. Se eligen uno o varios e "Iniciar reparto"
-//   los pasa a En reparto. Si otro repartidor ya tomó alguno, no se pasa ninguno y se avisa (A2).
-// - En reparto: los del repartidor de la sesión. "Registrar entrega" cobra y deja el pedido
-//   Entregado (igual que "Registrar entrega" de la app móvil). "No se entregó" pide el motivo y lo
-//   regresa a Surtido (A3); Reportes lo cuenta como entrega no realizada.
+// navegador del teléfono. Como "Mis entregas" de la app móvil, arriba van dos pestañas con su
+// número de pedidos y un buscador; la barra se queda fija al bajar por la lista.
+// - Por tomar: pedidos Surtidos a domicilio. Se eligen uno o varios e "Iniciar reparto" los pasa a
+//   En reparto (y se cambia a esa pestaña). Si otro repartidor ya tomó alguno, no se pasa ninguno
+//   y se avisa (A2).
+// - En reparto: los del repartidor de la sesión. "Entregar y cobrar" abre el cobro con el resumen
+//   del pedido y lo deja Entregado (igual que "Registrar entrega" de la app móvil). "No se entregó"
+//   pide el motivo y lo regresa a Surtido (A3); Reportes lo cuenta como entrega no realizada.
+// - El buscador filtra las dos pestañas por folio, cliente, sucursal, dirección, teléfono o producto.
 // La lista no muestra importes (RF-REP-01); el total solo aparece al cobrar. Se actualiza cada
 // minuto, salvo mientras hay una ventana abierta o un cambio en camino.
 
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import AvisoVue from '@/componentes/AvisoVue.vue'
 import BotonVue from '@/componentes/BotonVue.vue'
-import EncabezadoSeccionVue from '@/componentes/EncabezadoSeccionVue.vue'
+import CampoTextoVue from '@/componentes/CampoTextoVue.vue'
 import IconoVue from '@/componentes/IconoVue.vue'
 import LayoutPanelVue from '@/componentes/LayoutPanelVue.vue'
 import { obtenerMenuNavegacion, obtenerNombreUsuario } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 import ModalEntregaNoRealizadaVue from '@/modulos/reparto/componentes/ModalEntregaNoRealizadaVue.vue'
 import { MENSAJES_REPARTO, usarReparto, type PedidoReparto } from '@/modulos/reparto/controladores/usarReparto'
-import ModalRegistrarPagoVue from '@/modulos/ventas/componentes/ModalRegistrarPagoVue.vue'
+import ModalRegistrarPagoVue, { type ResumenCobro } from '@/modulos/ventas/componentes/ModalRegistrarPagoVue.vue'
 import { formatearFecha, formatearKg, urlMapsDireccion } from '@/modulos/ventas/controladores/formatosPedido'
 import type { PagoEntrega } from '@/modulos/ventas/controladores/pagoEntrega'
 import { MENSAJE_SIN_PERMISO, perfilPuedeRepartir } from '@/modulos/ventas/controladores/permisosPedidos'
@@ -77,6 +80,68 @@ onMounted(() => {
   if (puedeRepartir) reparto.cargar()
 })
 
+// --- Pestañas (como "Mis entregas" de la app móvil) ---
+
+type Pestana = 'porTomar' | 'enReparto'
+
+const PESTANAS: { clave: Pestana; titulo: string }[] = [
+  { clave: 'porTomar', titulo: 'Por tomar' },
+  { clave: 'enReparto', titulo: 'En reparto' },
+]
+
+const pestana = ref<Pestana>('porTomar')
+/** Hasta que el repartidor elige una, se abre En reparto si ya trae pedidos tomados. */
+let pestanaElegida = false
+
+watch(
+  () => reparto.cargando,
+  (cargando) => {
+    if (cargando || pestanaElegida || reparto.errorCarga) return
+    pestanaElegida = true
+    if (reparto.enReparto.length > 0) pestana.value = 'enReparto'
+  },
+)
+
+function elegirPestana(clave: Pestana) {
+  pestanaElegida = true
+  pestana.value = clave
+}
+
+/** Flechas izquierda/derecha (y Inicio/Fin) cambian de pestaña, como en un tablist. */
+async function alTeclearPestana(evento: KeyboardEvent) {
+  const indice = PESTANAS.findIndex(({ clave }) => clave === pestana.value)
+  const destino =
+    evento.key === 'ArrowRight' ? (indice + 1) % PESTANAS.length
+    : evento.key === 'ArrowLeft' ? (indice - 1 + PESTANAS.length) % PESTANAS.length
+    : evento.key === 'Home' ? 0
+    : evento.key === 'End' ? PESTANAS.length - 1
+    : -1
+  const siguiente = PESTANAS[destino]
+  if (!siguiente) return
+  evento.preventDefault()
+  elegirPestana(siguiente.clave)
+  await nextTick()
+  document.getElementById(idPestana(siguiente.clave))?.focus()
+}
+
+const idPestana = (clave: Pestana) => `reparto-pestana-${clave}`
+const idPanel = (clave: Pestana) => `reparto-panel-${clave}`
+
+/** Número de cada pestaña; con búsqueda, cuántos coinciden. */
+const totales = computed<Record<Pestana, number>>(() => ({
+  porTomar: reparto.listosVisibles.length,
+  enReparto: reparto.enRepartoVisibles.length,
+}))
+
+const hayBusqueda = computed(() => reparto.busqueda.trim() !== '')
+
+function limpiarBusqueda() {
+  reparto.busqueda = ''
+  document.getElementById(ID_BUSCADOR)?.focus()
+}
+
+const ID_BUSCADOR = 'reparto-buscar'
+
 // --- Iniciar reparto (pasos 4–6) ---
 
 const iniciando = ref(false)
@@ -99,6 +164,8 @@ async function alIniciarReparto() {
     } else {
       avisar(MENSAJES.iniciados(resultado.iniciados), 'exito')
     }
+    // Lo que acaba de tomar se ve en En reparto, listo para entregar y cobrar.
+    if (resultado.iniciados.length > 0) elegirPestana('enReparto')
   } catch (error) {
     await alFallarCambio(error, MENSAJES.errorIniciar)
     // A2: el flujo regresa al paso 2 con la lista actualizada.
@@ -117,6 +184,18 @@ const mostrarNoEntrega = ref(false)
 const enviando = ref(false)
 
 const folioEnVentana = computed(() => (pedidoEnVentana.value ? `#${pedidoEnVentana.value.id}` : ''))
+
+/** Lo que se ve arriba del cobro: cliente, sucursal y productos con sus kg. */
+const resumenEnVentana = computed<ResumenCobro | null>(() => {
+  const pedido = pedidoEnVentana.value
+  if (!pedido) return null
+  return {
+    cliente: pedido.cliente,
+    sucursal: pedido.sucursal,
+    productos: pedido.lineas.map((linea) => ({ nombre: nombreProducto(linea), cantidadKg: linea.cantidadKg })),
+    totalKg: pedido.totalKg,
+  }
+})
 
 function abrirEntrega(pedido: PedidoReparto) {
   pedidoEnVentana.value = pedido
@@ -210,8 +289,12 @@ usarActualizacionPeriodica(() => {
   if (puedeRepartir && !ocupado) reparto.cargar({ silencioso: true })
 })
 
+function nombreProducto(linea: PedidoReparto['lineas'][number]): string {
+  return linea.talla || `Producto ${linea.codigoProducto ?? ''}`.trim()
+}
+
 function textoProducto(linea: PedidoReparto['lineas'][number]): string {
-  return `${linea.talla || `Producto ${linea.codigoProducto ?? ''}`.trim()} · ${formatearKg(linea.cantidadKg)}`
+  return `${nombreProducto(linea)} ${formatearKg(linea.cantidadKg)}`
 }
 </script>
 
@@ -243,11 +326,43 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
       </div>
 
       <template v-else>
-        <!-- Pasos 2–6: listos para reparto -->
-        <section class="tarjeta" aria-labelledby="reparto-listos">
-          <div class="tarjeta__encabezado">
-            <EncabezadoSeccionVue id="reparto-listos" :titulo="`Listos para reparto (${reparto.listos.length})`" icono="caja" />
-            <div v-if="reparto.listos.length > 0" class="tarjeta__accion">
+        <!-- Barra fija: pestañas con su número de pedidos y buscador -->
+        <div class="barra">
+          <div class="segmento" role="tablist" aria-label="Pedidos de reparto">
+            <button
+              v-for="opcion in PESTANAS"
+              :id="idPestana(opcion.clave)"
+              :key="opcion.clave"
+              type="button"
+              role="tab"
+              class="segmento__opcion"
+              :class="{ 'segmento__opcion--activa': pestana === opcion.clave }"
+              :aria-selected="pestana === opcion.clave"
+              :aria-controls="idPanel(opcion.clave)"
+              :tabindex="pestana === opcion.clave ? 0 : -1"
+              @click="elegirPestana(opcion.clave)"
+              @keydown="alTeclearPestana"
+            >
+              {{ opcion.titulo }} · {{ totales[opcion.clave] }}
+            </button>
+          </div>
+
+          <div class="barra__fila">
+            <div class="barra__buscador">
+              <CampoTextoVue
+                :id="ID_BUSCADOR"
+                v-model="reparto.busqueda"
+                etiqueta="Buscar pedido"
+                marcador="Folio, cliente, dirección o producto"
+                icono="lupa"
+                tipo="search"
+                compacto
+                autocomplete="off"
+                enterkeyhint="search"
+              />
+            </div>
+
+            <div v-if="pestana === 'porTomar' && reparto.listos.length > 0" class="barra__accion">
               <BotonVue
                 variante="exito"
                 compacto
@@ -261,10 +376,32 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
             </div>
           </div>
 
+          <p v-if="pestana === 'porTomar' && reparto.seleccionadosOcultos > 0" class="barra__nota" role="status">
+            {{
+              reparto.seleccionadosOcultos === 1
+                ? 'Incluye 1 pedido elegido que no coincide con la búsqueda.'
+                : `Incluye ${reparto.seleccionadosOcultos} pedidos elegidos que no coinciden con la búsqueda.`
+            }}
+          </p>
+        </div>
+
+        <!-- Pasos 2–6: por tomar (Surtidos a domicilio) -->
+        <section
+          v-if="pestana === 'porTomar'"
+          :id="idPanel('porTomar')"
+          class="panel"
+          role="tabpanel"
+          :aria-labelledby="idPestana('porTomar')"
+        >
           <p v-if="reparto.listos.length === 0" class="reparto__vacio">{{ MENSAJES_REPARTO.sinListos }}</p>
 
-          <ul v-else class="pedidos" aria-label="Pedidos listos para reparto">
-            <li v-for="pedido in reparto.listos" :key="pedido.id">
+          <div v-else-if="reparto.listosVisibles.length === 0" class="reparto__vacio">
+            <p>{{ MENSAJES_REPARTO.sinCoincidencias(reparto.busqueda) }}</p>
+            <button type="button" class="reparto__limpiar" @click="limpiarBusqueda">Limpiar búsqueda</button>
+          </div>
+
+          <ul v-else class="pedidos" aria-label="Pedidos por tomar">
+            <li v-for="pedido in reparto.listosVisibles" :key="pedido.id">
               <label class="pedido pedido--elegible" :class="{ 'pedido--elegido': reparto.seleccionados.has(pedido.id) }">
                 <input
                   class="pedido__casilla"
@@ -277,27 +414,36 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
                 <div class="pedido__cuerpo">
                   <div class="pedido__cabecera">
                     <strong class="pedido__folio">#{{ pedido.id }}</strong>
-                    <span class="pedido__cliente">{{ pedido.cliente }}</span>
                     <span class="pedido__fecha">Registrado {{ formatearFecha(pedido.registrado) }}</span>
                   </div>
+                  <p class="pedido__cliente">{{ pedido.cliente }}</p>
                   <p class="pedido__dato">{{ pedido.sucursal }}</p>
-                  <p class="pedido__dato">
-                    {{ pedido.direccion ?? 'Sin dirección registrada' }}
-                    <a
-                      v-if="pedido.direccion"
-                      class="pedido__enlace"
-                      :href="urlMapsDireccion(pedido.direccion)"
-                      target="_blank"
-                      rel="noopener"
-                      @click.stop
-                    >Ver en Maps</a>
+                  <p class="pedido__dato pedido__dato--icono">
+                    <IconoVue nombre="ubicacion" :tamano="16" />
+                    <span>
+                      {{ pedido.direccion ?? 'Sin dirección registrada' }}
+                      <a
+                        v-if="pedido.direccion"
+                        class="pedido__enlace"
+                        :href="urlMapsDireccion(pedido.direccion)"
+                        target="_blank"
+                        rel="noopener"
+                        @click.stop
+                      >Ver en Maps</a>
+                    </span>
                   </p>
-                  <p v-if="pedido.telefono" class="pedido__dato">
-                    Tel. <a class="pedido__enlace" :href="`tel:${pedido.telefono}`" @click.stop>{{ pedido.telefono }}</a>
+                  <p v-if="pedido.telefono" class="pedido__dato pedido__dato--icono">
+                    <IconoVue nombre="telefono" :tamano="16" />
+                    <a class="pedido__enlace pedido__enlace--sin-margen" :href="`tel:${pedido.telefono}`" @click.stop>{{
+                      pedido.telefono
+                    }}</a>
                   </p>
-                  <p class="pedido__productos">
-                    {{ pedido.lineas.map(textoProducto).join(' · ') || 'Sin productos' }}
-                    <span class="pedido__kg">({{ formatearKg(pedido.totalKg) }})</span>
+                  <p class="pedido__dato pedido__dato--icono pedido__productos">
+                    <IconoVue nombre="caja" :tamano="16" />
+                    <span>
+                      {{ pedido.lineas.map(textoProducto).join(' · ') || 'Sin productos' }}
+                      <span class="pedido__kg">({{ formatearKg(pedido.totalKg) }})</span>
+                    </span>
                   </p>
                   <p v-if="pedido.notas" class="pedido__notas">{{ pedido.notas }}</p>
                 </div>
@@ -307,44 +453,71 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
         </section>
 
         <!-- Pasos 7–10 y A3: en reparto -->
-        <section class="tarjeta" aria-labelledby="reparto-en-curso">
-          <div class="tarjeta__encabezado">
-            <EncabezadoSeccionVue id="reparto-en-curso" :titulo="`En reparto (${reparto.enReparto.length})`" icono="camion" />
+        <section
+          v-else
+          :id="idPanel('enReparto')"
+          class="panel"
+          role="tabpanel"
+          :aria-labelledby="idPestana('enReparto')"
+        >
+          <div v-if="reparto.enReparto.length === 0" class="reparto__vacio">
+            <p>{{ MENSAJES_REPARTO.sinEnReparto }}</p>
+            <button
+              v-if="reparto.listos.length > 0"
+              type="button"
+              class="reparto__limpiar"
+              @click="elegirPestana('porTomar')"
+            >
+              Ver pedidos por tomar
+            </button>
           </div>
 
-          <p v-if="reparto.enReparto.length === 0" class="reparto__vacio">{{ MENSAJES_REPARTO.sinEnReparto }}</p>
+          <div v-else-if="reparto.enRepartoVisibles.length === 0" class="reparto__vacio">
+            <p>{{ MENSAJES_REPARTO.sinCoincidencias(reparto.busqueda) }}</p>
+            <button type="button" class="reparto__limpiar" @click="limpiarBusqueda">Limpiar búsqueda</button>
+          </div>
 
           <ul v-else class="pedidos" aria-label="Pedidos en reparto">
-            <li v-for="pedido in reparto.enReparto" :key="pedido.id" class="pedido">
+            <li v-for="pedido in reparto.enRepartoVisibles" :key="pedido.id" class="pedido">
               <div class="pedido__cuerpo">
                 <div class="pedido__cabecera">
                   <strong class="pedido__folio">#{{ pedido.id }}</strong>
-                  <span class="pedido__cliente">{{ pedido.cliente }}</span>
+                  <span class="pedido__fecha">Registrado {{ formatearFecha(pedido.registrado) }}</span>
                 </div>
+                <p class="pedido__cliente">{{ pedido.cliente }}</p>
                 <p class="pedido__dato">{{ pedido.sucursal }}</p>
-                <p class="pedido__dato">
-                  {{ pedido.direccion ?? 'Sin dirección registrada' }}
-                  <a
-                    v-if="pedido.direccion"
-                    class="pedido__enlace"
-                    :href="urlMapsDireccion(pedido.direccion)"
-                    target="_blank"
-                    rel="noopener"
-                  >Ver en Maps</a>
+                <p class="pedido__dato pedido__dato--icono">
+                  <IconoVue nombre="ubicacion" :tamano="16" />
+                  <span>
+                    {{ pedido.direccion ?? 'Sin dirección registrada' }}
+                    <a
+                      v-if="pedido.direccion"
+                      class="pedido__enlace"
+                      :href="urlMapsDireccion(pedido.direccion)"
+                      target="_blank"
+                      rel="noopener"
+                    >Ver en Maps</a>
+                  </span>
                 </p>
-                <p v-if="pedido.telefono" class="pedido__dato">
-                  Tel. <a class="pedido__enlace" :href="`tel:${pedido.telefono}`">{{ pedido.telefono }}</a>
+                <p v-if="pedido.telefono" class="pedido__dato pedido__dato--icono">
+                  <IconoVue nombre="telefono" :tamano="16" />
+                  <a class="pedido__enlace pedido__enlace--sin-margen" :href="`tel:${pedido.telefono}`">{{
+                    pedido.telefono
+                  }}</a>
                 </p>
-                <p class="pedido__productos">
-                  {{ pedido.lineas.map(textoProducto).join(' · ') || 'Sin productos' }}
-                  <span class="pedido__kg">({{ formatearKg(pedido.totalKg) }})</span>
+                <p class="pedido__dato pedido__dato--icono pedido__productos">
+                  <IconoVue nombre="caja" :tamano="16" />
+                  <span>
+                    {{ pedido.lineas.map(textoProducto).join(' · ') || 'Sin productos' }}
+                    <span class="pedido__kg">({{ formatearKg(pedido.totalKg) }})</span>
+                  </span>
                 </p>
                 <p v-if="pedido.notas" class="pedido__notas">{{ pedido.notas }}</p>
 
                 <div class="pedido__acciones">
                   <BotonVue variante="exito" compacto @click="abrirEntrega(pedido)">
                     <IconoVue nombre="check" :tamano="16" />
-                    Registrar entrega
+                    Entregar y cobrar
                   </BotonVue>
                   <BotonVue variante="secundario" compacto @click="abrirNoEntrega(pedido)">
                     <IconoVue nombre="alerta" :tamano="16" />
@@ -367,6 +540,7 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
     :notas="pedidoEnVentana?.notas ?? ''"
     :enviando="enviando"
     :id-asesor="pedidoEnVentana?.idAsesor ?? null"
+    :resumen="resumenEnVentana"
     @cerrar="mostrarEntrega = false"
     @confirmar="alConfirmarEntrega"
   />
@@ -386,7 +560,7 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
 .reparto {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   max-width: 1100px;
 }
 
@@ -429,36 +603,127 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
 }
 
 .reparto__vacio {
-  padding: 20px 4px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 16px;
+  border: 1px dashed var(--gf-borde);
+  border-radius: 10px;
   color: var(--gf-texto-tenue);
   font-size: 14px;
+  text-align: center;
 }
 
-.tarjeta {
-  padding: 20px;
-  border: 1px solid var(--gf-borde);
-  border-radius: var(--gf-radio);
+.reparto__limpiar {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gf-secundario);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Barra fija arriba: pestañas, buscador e Iniciar reparto. Así no hay que bajar hasta el final para
+   ver los pedidos tomados. */
+.barra {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 -4px;
+  padding: 8px 4px 12px;
+  border-bottom: 1px solid var(--gf-borde);
   background: var(--gf-superficie);
 }
 
-.tarjeta__encabezado {
+.segmento {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 560px;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--gf-fondo);
+}
+
+.segmento__opcion {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--gf-texto-tenue);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.segmento__opcion:hover:not(.segmento__opcion--activa) {
+  color: var(--gf-texto);
+}
+
+.segmento__opcion:focus-visible {
+  outline: 2px solid var(--gf-secundario);
+  outline-offset: 2px;
+}
+
+.segmento__opcion--activa {
+  background: var(--gf-primario);
+  color: var(--gf-superficie);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--gf-primario) 30%, transparent);
+}
+
+.barra__fila {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
 }
 
-.tarjeta__accion {
+.barra__buscador {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+/* La etiqueta "Buscar pedido" queda para lectores de pantalla; la lupa y el placeholder ya lo dicen,
+   y así la barra fija ocupa menos alto en el teléfono. */
+.barra__buscador :deep(.campo__cabecera) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.barra__accion {
   display: grid;
-  margin-left: auto;
+}
+
+.barra__nota {
+  color: var(--gf-texto-tenue);
+  font-size: 12px;
+}
+
+.panel {
+  min-width: 0;
 }
 
 .pedidos {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 16px;
   padding: 0;
   list-style: none;
 }
@@ -468,7 +733,7 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
   gap: 12px;
   padding: 14px 16px;
   border: 1px solid var(--gf-borde);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--gf-superficie);
 }
 
@@ -493,7 +758,7 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -509,16 +774,17 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
   font-size: 15px;
 }
 
-.pedido__cliente {
-  color: var(--gf-texto);
-  font-size: 15px;
-  font-weight: 600;
+.pedido__fecha {
+  color: var(--gf-texto-tenue);
+  font-size: 13px;
 }
 
-.pedido__fecha {
-  margin-left: auto;
-  color: var(--gf-texto-tenue);
-  font-size: 12px;
+.pedido__cliente {
+  color: var(--gf-texto);
+  font-size: 16px;
+  font-weight: 700;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 .pedido__dato {
@@ -527,15 +793,30 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
   overflow-wrap: anywhere;
 }
 
+.pedido__dato--icono {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.pedido__dato--icono > :deep(svg) {
+  flex: none;
+  margin-top: 1px;
+  color: var(--gf-texto-tenue);
+}
+
 .pedido__enlace {
   margin-left: 6px;
   color: var(--gf-secundario);
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.pedido__enlace--sin-margen {
+  margin-left: 0;
 }
 
 .pedido__productos {
-  margin-top: 4px;
-  color: var(--gf-texto);
   font-size: 13px;
 }
 
@@ -553,29 +834,26 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
 
 .pedido__acciones {
   display: grid;
-  grid-auto-flow: column;
-  justify-content: start;
+  grid-template-columns: repeat(2, minmax(0, max-content));
   gap: 8px;
   margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--gf-borde);
 }
 
 @media (max-width: 600px) {
-  .tarjeta {
-    padding: 16px;
-  }
-
-  .pedido__fecha {
-    margin-left: 0;
-    width: 100%;
-  }
-
-  .tarjeta__accion {
+  .barra__accion {
     width: 100%;
   }
 
   .pedido__acciones {
-    grid-auto-flow: row;
-    justify-content: stretch;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .pedido__acciones {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>
