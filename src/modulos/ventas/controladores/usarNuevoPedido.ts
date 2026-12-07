@@ -1,5 +1,6 @@
 import { computed, watch } from 'vue'
 
+import { obtenerRolUsuario } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 import { usarFormularioPedido } from '@/modulos/ventas/controladores/usarFormularioPedido'
 import { nuevaClaveIdempotencia, registrarPedido } from '@/modulos/ventas/servicios/servicioPedidos'
 
@@ -19,9 +20,13 @@ export function usarNuevoPedido(opciones: { alFallarSucursales: () => void }) {
   // al reiniciar el formulario).
   watch(cliente, () => formulario.cargarSucursales())
 
+  // El perfil Cliente ya trae su propio cliente fijo (también tras reiniciar), así que para él no
+  // cuenta como dato capturado; si contara, salir después de registrar pediría descartar.
+  const clienteFijo = obtenerRolUsuario() === 'cliente'
+
   const hayDatosCapturados = computed(
     () =>
-      cliente.value !== null ||
+      (!clienteFijo && cliente.value !== null) ||
       renglones.value.length > 0 ||
       modalidad.value !== null ||
       observaciones.value.trim() !== '',
