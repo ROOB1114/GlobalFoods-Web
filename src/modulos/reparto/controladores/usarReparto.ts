@@ -16,6 +16,7 @@ export const MENSAJES_REPARTO = {
   sinConexion: 'No es posible conectar con el servidor. Intente más tarde.',
   sinListos: 'No hay pedidos listos para reparto.',
   sinEnReparto: 'No tienes pedidos en reparto.',
+  sinCoincidencias: (busqueda: string) => `Ningún pedido coincide con «${busqueda.trim()}».`,
 }
 
 /** Pedido como lo ve el repartidor (RF-REP-01): sin importes en la lista ni historial comercial. */
@@ -43,6 +44,30 @@ export interface PedidoReparto {
 
 const porAntiguedad = (a: Pedido, b: Pedido) => a.fechaRegistro.localeCompare(b.fechaRegistro) || a.id - b.id
 
+/**
+ * Buscador de Reparto. "#12" busca solo ese folio; cualquier otro texto se parte en palabras y cada
+ * una debe aparecer en el folio, el cliente, la sucursal, la dirección, el teléfono, los productos
+ * o las notas (sin importar mayúsculas ni acentos). Vacío deja pasar todos.
+ */
+export function coincideConBusqueda(pedido: PedidoReparto, busqueda: string): boolean {
+  const texto = normalizarTexto(busqueda)
+  if (!texto) return true
+  const folio = /^#\s*(\d+)$/.exec(texto)
+  if (folio) return pedido.id === Number(folio[1])
+  const dondeBuscar = normalizarTexto(
+    [
+      `#${pedido.id}`,
+      pedido.cliente,
+      pedido.sucursal,
+      pedido.direccion ?? '',
+      pedido.telefono ?? '',
+      pedido.notas ?? '',
+      ...pedido.lineas.map((linea) => linea.talla),
+    ].join(' '),
+  )
+  return texto.split(/\s+/).every((palabra) => dondeBuscar.includes(palabra))
+}
+
 /** Usuario del último evento que dejó el pedido En reparto; null si la bitácora no lo trae. */
 function quienLoTomo(pedido: Pedido): string | null {
   const evento = [...pedido.eventos]
@@ -66,6 +91,8 @@ export function usarReparto(opciones: { alVencerSesion: () => void }) {
   const mensajeError = ref('')
   const horaActualizacion = ref('')
   const seleccionados = ref(new Set<number>())
+  /** Texto del buscador; filtra las dos pestañas a la vez. */
+  const busqueda = ref('')
   const directorio = usarDirectorioPedidos()
   const nombreSesion = normalizarTexto(obtenerNombreUsuario() ?? '')
   const idSesion = obtenerIdUsuarioSesion()
@@ -118,6 +145,18 @@ export function usarReparto(opciones: { alVencerSesion: () => void }) {
         return !pedido.tomadoPor || !nombreSesion || normalizarTexto(pedido.tomadoPor) === nombreSesion
       }),
   )
+
+  /** Lo que se ve en cada pestaña según el buscador. */
+  const listosVisibles = computed(() => listos.value.filter((pedido) => coincideConBusqueda(pedido, busqueda.value)))
+  const enRepartoVisibles = computed(() =>
+    enReparto.value.filter((pedido) => coincideConBusqueda(pedido, busqueda.value)),
+  )
+
+  /** Pedidos elegidos que el buscador está ocultando (también se toman al iniciar el reparto). */
+  const seleccionadosOcultos = computed(() => {
+    const visibles = new Set(listosVisibles.value.map((pedido) => pedido.id))
+    return [...seleccionados.value].filter((id) => !visibles.has(id)).length
+  })
 
   /**
    * Carga los pedidos con su bitácora. Con `silencioso` (la actualización de cada minuto o después
@@ -184,7 +223,11 @@ export function usarReparto(opciones: { alVencerSesion: () => void }) {
     horaActualizacion,
     listos,
     enReparto,
+    busqueda,
+    listosVisibles,
+    enRepartoVisibles,
     seleccionados,
+    seleccionadosOcultos,
     cargar,
     alternarSeleccion,
     limpiarSeleccion,

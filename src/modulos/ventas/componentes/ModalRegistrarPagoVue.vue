@@ -18,6 +18,19 @@ export interface Props {
   yaEntregado?: boolean
   /** Asesor de ventas que ya tiene el pedido (se propone en la lista); null si no tiene. */
   idAsesor?: number | null
+  /**
+   * Resumen del pedido arriba del cobro (cliente, productos y total), como "Registrar entrega" de
+   * la app móvil. Lo manda Reparto; sin él solo se muestra el total a cobrar.
+   */
+  resumen?: ResumenCobro | null
+}
+
+export interface ResumenCobro {
+  cliente: string
+  /** Nombre de la sucursal de entrega; null si no se conoce. */
+  sucursal?: string | null
+  productos: { nombre: string; cantidadKg: number }[]
+  totalKg: number
 }
 </script>
 
@@ -32,13 +45,14 @@ export interface Props {
 // Debajo de los montos va la referencia (RN-12): obligatoria si se cobró algo con tarjeta o
 // transferencia; opcional si todo fue en efectivo.
 // Al abrir, el efectivo trae el total completo y el foco va a ese campo.
+// Si llega `resumen` (Reparto), arriba se ve el cliente con sus productos y kg antes del total.
 
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 import BotonVue from '@/componentes/BotonVue.vue'
 import IconoVue from '@/componentes/IconoVue.vue'
 import ModalVue from '@/componentes/ModalVue.vue'
-import { formatearMoneda } from '@/modulos/ventas/controladores/formatosPedido'
+import { formatearKg, formatearMoneda } from '@/modulos/ventas/controladores/formatosPedido'
 import {
   COMPROBANTE_DISPONIBLE,
   ETIQUETAS_TIPO_PAGO,
@@ -69,6 +83,7 @@ const props = withDefaults(defineProps<Props>(), {
   modo: 'pago',
   yaEntregado: false,
   idAsesor: null,
+  resumen: null,
 })
 
 const esEntrega = computed(() => props.modo === 'entrega')
@@ -280,7 +295,30 @@ async function registrar() {
     @cerrar="emit('cerrar')"
   >
     <div class="pago">
-      <p class="pago__total">
+      <section v-if="resumen" class="resumen" aria-label="Resumen del pedido">
+        <p class="resumen__etiqueta">Cliente</p>
+        <p class="resumen__cliente">{{ resumen.cliente }}</p>
+        <p v-if="resumen.sucursal" class="resumen__sucursal">{{ resumen.sucursal }}</p>
+
+        <ul class="resumen__productos" aria-label="Productos del pedido">
+          <li v-for="(producto, indice) in resumen.productos" :key="indice" class="resumen__renglon">
+            <span>{{ producto.nombre }}</span>
+            <span class="resumen__kg">{{ formatearKg(producto.cantidadKg) }}</span>
+          </li>
+          <li v-if="resumen.productos.length === 0" class="resumen__renglon resumen__renglon--vacio">Sin productos</li>
+        </ul>
+
+        <p class="resumen__renglon resumen__renglon--total-kg">
+          <span>Total en kg</span>
+          <span class="resumen__kg">{{ formatearKg(resumen.totalKg) }}</span>
+        </p>
+        <p class="resumen__cobrar">
+          <span>Total a cobrar</span>
+          <strong>{{ formatearMoneda(total) }}</strong>
+        </p>
+      </section>
+
+      <p v-else class="pago__total">
         <span>Total a cobrar</span>
         <strong>{{ formatearMoneda(total) }}</strong>
       </p>
@@ -532,6 +570,83 @@ async function registrar() {
 .pago__total strong {
   color: var(--gf-primario);
   font-size: 22px;
+}
+
+.resumen {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+  border: 1px solid var(--gf-borde);
+  border-radius: 10px;
+  background: var(--gf-fondo);
+  color: var(--gf-texto);
+}
+
+.resumen__etiqueta {
+  color: var(--gf-texto-tenue);
+  font-size: 12px;
+}
+
+.resumen__cliente {
+  font-size: 17px;
+  font-weight: 700;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.resumen__sucursal {
+  color: var(--gf-texto-tenue);
+  font-size: 13px;
+}
+
+.resumen__productos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--gf-borde);
+  list-style: none;
+}
+
+.resumen__renglon {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.resumen__renglon--vacio {
+  color: var(--gf-texto-tenue);
+}
+
+.resumen__renglon--total-kg {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--gf-borde);
+  color: var(--gf-texto-tenue);
+  font-size: 13px;
+}
+
+.resumen__kg {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.resumen__cobrar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.resumen__cobrar strong {
+  color: var(--gf-primario);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
 }
 
 .pago__montos {
