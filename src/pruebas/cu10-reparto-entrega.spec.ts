@@ -52,7 +52,8 @@ describe('CU-10 Registrar reparto y entrega', () => {
     // Pasos 4–6: el repartidor toma el pedido e inicia el reparto.
     const resultado = await iniciarReparto([101])
 
-    expect(resultado).toEqual({ iniciados: [101], fallidos: [], tomados: [] })    const [inicio] = api.enviadas('PUT', '/api/pedidos/101')
+    expect(resultado).toEqual({ iniciados: [101], fallidos: [], tomados: [] }) 
+    const [inicio] = api.enviadas('PUT', '/api/pedidos/101')
     expect(inicio?.cuerpo).toMatchObject({ Estatus: 3, EstatusEsperado: 2 })
 
     // Pasos 7–10: confirma la entrega con el cobro en efectivo; el pedido queda Entregado.
