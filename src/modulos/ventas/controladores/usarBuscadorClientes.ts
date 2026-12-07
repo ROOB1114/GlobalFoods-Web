@@ -9,7 +9,7 @@ export const MENSAJES_BUSQUEDA = {
   errorCarga: 'No se pudieron cargar los clientes. Haz clic en el campo para intentar de nuevo.',
   sinClientes: 'No hay clientes activos registrados.',
   sinResultados:
-    'No se encontraron clientes con ese criterio. Si es un cliente nuevo, solicite su alta en el sistema interno.',
+    'No se encontraron clientes con ese criterio. Si es un cliente nuevo, solicite su alta al personal administrativo.',
 }
 
 /** Cliente con su nombre y su teléfono ya preparados para comparar. */
