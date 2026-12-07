@@ -188,7 +188,7 @@ function alPresionarTecla(evento: KeyboardEvent) {
 
     <p v-if="fijo" class="seccion-cliente__nota">El cliente de un pedido registrado no se puede cambiar.</p>
     <p v-else-if="!esCliente" class="seccion-cliente__nota">
-      ¿Cliente nuevo? Solicita su alta en el sistema interno; aquí solo se consultan clientes registrados.
+      ¿Cliente nuevo? Solicite su alta al personal administrativo; aquí solo se consultan clientes registrados.
     </p>
   </section>
 </template>
