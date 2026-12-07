@@ -68,19 +68,41 @@ export function coincideConBusqueda(pedido: PedidoReparto, busqueda: string): bo
   return texto.split(/\s+/).every((palabra) => dondeBuscar.includes(palabra))
 }
 
+/** Último evento que dejó el pedido En reparto (quién lo tomó); null si la bitácora no lo trae. */
+function eventoDeToma(pedido: Pedido) {
+  return (
+    [...pedido.eventos]
+      .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora) || b.id - a.id)
+      .find((actual) => actual.estadoResultante === ESTATUS.enReparto) ?? null
+  )
+}
+
 /** Usuario del último evento que dejó el pedido En reparto; null si la bitácora no lo trae. */
 function quienLoTomo(pedido: Pedido): string | null {
-  const evento = [...pedido.eventos]
-    .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora) || b.id - a.id)
-    .find((actual) => actual.estadoResultante === ESTATUS.enReparto)
-  return evento?.usuario?.trim() || null
+  return eventoDeToma(pedido)?.usuario?.trim() || null
+}
+
+/**
+ * ¿El pedido En reparto es del repartidor de la sesión? (RF-REP-01, A6)
+ * 1. Con repartidor asignado, solo de ese repartidor.
+ * 2. Si no, el que lo tomó según la bitácora: por Id si viene, si no por nombre.
+ * 3. Si no se sabe quién lo tomó, no se muestra (antes se le mostraba a todos los repartidores).
+ */
+export function esDelRepartidor(pedido: Pedido, idSesion: number | null, nombreSesion: string): boolean {
+  if (pedido.idRepartidor != null) return idSesion != null && pedido.idRepartidor === idSesion
+  const evento = eventoDeToma(pedido)
+  if (!evento) return false
+  if (evento.idUsuario != null && idSesion != null) return evento.idUsuario === idSesion
+  const nombre = normalizarTexto(evento.usuario ?? '')
+  const sesion = normalizarTexto(nombreSesion)
+  return nombre !== '' && sesion !== '' && nombre === sesion
 }
 
 /**
  * Pantalla de Reparto (CU-10): pedidos Surtidos a domicilio que nadie ha tomado (paso 2) y los
  * pedidos En reparto del repartidor de la sesión. Quién tomó cada pedido se sabe por la bitácora
- * (el usuario del evento que lo pasó a En reparto); si la bitácora no lo dice, se muestra.
- * TODO: la bitácora trae el nombre del usuario, no su Id; si César agrega el Id, comparar por Id.
+ * (el usuario del evento que lo pasó a En reparto, por Id o por nombre); si no se sabe, no se
+ * muestra en "En reparto".
  * Con 401 llama a `alVencerSesion`.
  */
 export function usarReparto(opciones: { alVencerSesion: () => void }) {
@@ -135,15 +157,9 @@ export function usarReparto(opciones: { alVencerSesion: () => void }) {
   /** En reparto del repartidor de la sesión (RF-REP-01: los que tiene asignados). */
   const enReparto = computed(() =>
     pedidos.value
-      .filter((pedido) => pedido.estatus === ESTATUS.enReparto)
+      .filter((pedido) => pedido.estatus === ESTATUS.enReparto && esDelRepartidor(pedido, idSesion, nombreSesion))
       .sort(porAntiguedad)
-      .map(aPedidoReparto)
-      .filter((pedido) => {
-        // A6: si el pedido tiene repartidor asignado, solo lo ve ese repartidor.
-        const original = pedidos.value.find((p) => p.id === pedido.id)
-        if (original?.idRepartidor != null) return original.idRepartidor === idSesion
-        return !pedido.tomadoPor || !nombreSesion || normalizarTexto(pedido.tomadoPor) === nombreSesion
-      }),
+      .map(aPedidoReparto),
   )
 
   /** Lo que se ve en cada pestaña según el buscador. */
