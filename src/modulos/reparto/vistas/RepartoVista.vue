@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Reparto (CU-10, RF-REP-01 y RF-REP-02), para el perfil repartidor. Pensada también para el
 // navegador del teléfono. Como "Mis entregas" de la app móvil, arriba van dos pestañas con su
-// número de pedidos y un buscador; la barra se queda fija al bajar por la lista.
+// número de pedidos (con el estilo de las pestañas de Reportes) y un buscador; la barra se
+// queda fija al bajar por la lista.
 // - Por tomar: pedidos Surtidos a domicilio. Se eligen uno o varios e "Iniciar reparto" los pasa a
 //   En reparto (y se cambia a esa pestaña). Si otro repartidor ya tomó alguno, no se pasa ninguno
 //   y se avisa (A2).
@@ -328,22 +329,23 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
       <template v-else>
         <!-- Barra fija: pestañas con su número de pedidos y buscador -->
         <div class="barra">
-          <div class="segmento" role="tablist" aria-label="Pedidos de reparto">
+          <div class="pestanas" role="tablist" aria-label="Pedidos de reparto">
             <button
               v-for="opcion in PESTANAS"
               :id="idPestana(opcion.clave)"
               :key="opcion.clave"
               type="button"
               role="tab"
-              class="segmento__opcion"
-              :class="{ 'segmento__opcion--activa': pestana === opcion.clave }"
+              class="pestanas__boton"
+              :class="{ 'pestanas__boton--activa': pestana === opcion.clave }"
               :aria-selected="pestana === opcion.clave"
               :aria-controls="idPanel(opcion.clave)"
               :tabindex="pestana === opcion.clave ? 0 : -1"
               @click="elegirPestana(opcion.clave)"
               @keydown="alTeclearPestana"
             >
-              {{ opcion.titulo }} · {{ totales[opcion.clave] }}
+              {{ opcion.titulo }}
+              <span v-if="totales[opcion.clave] > 0" class="pestanas__insignia">{{ totales[opcion.clave] }}</span>
             </button>
           </div>
 
@@ -641,46 +643,60 @@ function textoProducto(linea: PedidoReparto['lineas'][number]): string {
   background: var(--gf-superficie);
 }
 
-.segmento {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  max-width: 560px;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 12px;
-  background: var(--gf-fondo);
+/* Pestañas con el mismo estilo que las de Reportes (subrayado y número en insignia). */
+.pestanas {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--gf-borde);
 }
 
-.segmento__opcion {
-  min-height: 44px;
-  padding: 8px 12px;
+.pestanas__boton {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
   border: 0;
-  border-radius: 9px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
   background: transparent;
   color: var(--gf-texto-tenue);
   font: inherit;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 
-.segmento__opcion:hover:not(.segmento__opcion--activa) {
+.pestanas__boton:hover {
   color: var(--gf-texto);
 }
 
-.segmento__opcion:focus-visible {
+.pestanas__boton:focus-visible {
   outline: 2px solid var(--gf-secundario);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
-.segmento__opcion--activa {
+.pestanas__boton--activa {
+  border-bottom-color: var(--gf-primario);
+  color: var(--gf-primario);
+}
+
+.pestanas__insignia {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
   background: var(--gf-primario);
   color: var(--gf-superficie);
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--gf-primario) 30%, transparent);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .barra__fila {
