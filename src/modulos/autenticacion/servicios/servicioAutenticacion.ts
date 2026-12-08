@@ -164,11 +164,9 @@ export function obtenerMenuNavegacion(): ItemNavegacion[] {
     return [{ etiqueta: 'Reparto', icono: 'camion', ruta: '/reparto' }]
   }
 
+  // El administrador ve todo menos Reparto, que es del perfil repartidor (CU-10, Tabla 2).
   if (rol === 'administrador') {
-    // TODO (perfiles): el administrador conserva Reparto mientras se prueba; según la Tabla 2 es del
-    // perfil repartidor (ver permisosPedidos.ts).
-    const [inicio, pedidos, ...resto] = menuCompleto
-    return [inicio!, pedidos!, { etiqueta: 'Reparto', icono: 'camion', ruta: '/reparto' }, ...resto]
+    return menuCompleto
   }
 
   if (rol === 'cliente') {

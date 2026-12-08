@@ -120,7 +120,8 @@ enrutador.beforeEach((destino) => {
     return '/panel'
   }
 
-  // CU-05: solo la asesora y el cliente registran pedidos (Tabla 2); a los demás se les regresa a Pedidos.
+  // CU-05: solo la asesora y el cliente registran pedidos (Tabla 2); a los demás, administrador
+  // incluido, se les regresa a Pedidos.
   if (haySesion() && destino.name === 'nuevo-pedido' && !perfilPuedeRegistrarPedido()) {
     return '/pedidos'
   }
