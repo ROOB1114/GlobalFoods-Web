@@ -120,6 +120,8 @@ interface PedidoConsultadoAPI {
   MetodoPago?: number | null
   /** Referencia de la tarjeta o transferencia con que se pagó; null si no tiene. */
   ReferenciasPago?: string | null
+  /** Foto del comprobante de entrega (PagoPedidosApp.IdComprobante); null si no se adjuntó. */
+  IdComprobante?: number | null
   FechaEntrega?: number | null
   fechaEntrega?: number | null
   Observaciones: string | null
@@ -445,6 +447,7 @@ function aPedido(pedido: PedidoConsultadoAPI): Pedido {
     estatus: aNumero(pedido.Estatus),
     metodoPago: pedido.MetodoPago === undefined || pedido.MetodoPago === null ? null : aNumero(pedido.MetodoPago),
     referenciasPago: String(pedido.ReferenciasPago ?? '').trim() || null,
+    idComprobante: idComprobanteDe(pedido.IdComprobante),
     observaciones: pedido.Observaciones ?? '',
     lineas: (pedido.lineas ?? []).map(aLinea),
     eventos: (pedido.eventos ?? []).map(aEvento),
@@ -463,6 +466,12 @@ function aPedido(pedido: PedidoConsultadoAPI): Pedido {
     idAsesor: pedido.IdAsesor == null ? null : aNumero(pedido.IdAsesor),
     nombreAsesor: textoONulo(pedido.NombreAsesor),
   }
+}
+
+/** IdComprobante válido (entero positivo) o null. */
+function idComprobanteDe(valor: unknown): number | null {
+  const id = Number(valor)
+  return valor !== null && valor !== undefined && Number.isSafeInteger(id) && id > 0 ? id : null
 }
 
 function textoONulo(valor: unknown): string | null {
@@ -653,6 +662,71 @@ export async function registrarEntregaNoRealizada(id: number, motivo: string): P
       motivo: { campo: CAMPO_MOTIVO_ENTREGA_NO_REALIZADA, texto: motivo },
     }),
   })
+}
+
+/** Foto del comprobante lista para un <img>. */
+export interface FotoComprobante {
+  /** Dirección para el atributo src. */
+  src: string
+  /**
+   * true si `src` es un blob: creado por la web; quien la usa debe liberarla con
+   * URL.revokeObjectURL() al dejar de mostrarla.
+   */
+  esLocal: boolean
+}
+
+/**
+ * Descarga la foto del comprobante de entrega de un pedido Entregado.
+ *
+ *   GET /api/archivos/:idComprobante   con el token (por eso no basta un <img src> directo)
+ *
+ * Si la API responde la imagen, se regresa como blob:. Si responde JSON con la dirección pública
+ * de la foto ({ Url } o { url }), se usa esa dirección tal cual.
+ */
+export async function obtenerComprobante(idComprobante: number): Promise<FotoComprobante> {
+  const token = obtenerToken()
+  if (!token) throw new ErrorPedidos('sesion', 'La sesión no está activa. Inicia sesión nuevamente.')
+
+  const controlador = new AbortController()
+  const temporizador = setTimeout(() => controlador.abort(), LIMITE_ESPERA_ARCHIVO_MS)
+  let respuesta: Response
+  try {
+    respuesta = await fetch(`${URL_API.replace(/\/$/, '')}/api/archivos/${idComprobante}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controlador.signal,
+    })
+  } catch {
+    throw new ErrorPedidos('conexion', 'No se pudo conectar con el servidor para consultar el comprobante.')
+  } finally {
+    clearTimeout(temporizador)
+  }
+
+  const tipo = (respuesta.headers.get('Content-Type') ?? '').toLowerCase()
+  const esJson = tipo.includes('application/json')
+
+  if (!respuesta.ok) {
+    const mensajeApi = esJson ? mensajeDeError(await respuesta.json().catch(() => null)) : ''
+    if (respuesta.status === 401) throw new ErrorPedidos('sesion', mensajeApi || 'La sesión expiró.', mensajeApi)
+    if (respuesta.status === 403) {
+      throw new ErrorPedidos('sin_permiso', mensajeApi || 'No tiene permiso para ver el comprobante.', mensajeApi)
+    }
+    if (respuesta.status === 404) {
+      throw new ErrorPedidos('no_encontrado', mensajeApi || 'No se encontró la foto del comprobante.', mensajeApi)
+    }
+    throw new ErrorPedidos('api', mensajeApi || 'No se pudo consultar el comprobante.', mensajeApi, respuesta.status)
+  }
+
+  if (esJson) {
+    const datos: unknown = await respuesta.json().catch(() => null)
+    const registro = datos && typeof datos === 'object' ? (datos as Record<string, unknown>) : {}
+    const direccion = [registro.Url, registro.url, registro.URL].find((valor) => typeof valor === 'string' && valor.trim())
+    if (typeof direccion === 'string') return { src: direccion.trim(), esLocal: false }
+    throw new ErrorPedidos('api', 'La API no regresó la foto del comprobante.')
+  }
+
+  const foto = await respuesta.blob()
+  if (foto.size === 0) throw new ErrorPedidos('api', 'La foto del comprobante está vacía.')
+  return { src: URL.createObjectURL(foto), esLocal: true }
 }
 
 /**
