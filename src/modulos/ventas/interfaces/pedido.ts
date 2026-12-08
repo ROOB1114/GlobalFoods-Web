@@ -107,11 +107,6 @@ export interface Pedido {
   metodoPago: number | null
   /** Referencia de la tarjeta o transferencia (ReferenciasPago en la API); null si no tiene. */
   referenciasPago: string | null
-  /**
-   * Foto del comprobante de entrega (IdComprobante en la API, de PagoPedidosApp). null si al
-   * registrar la entrega no se adjuntó foto o si la API no lo trae.
-   */
-  idComprobante: number | null
   /** Texto tal como viene; leerObservaciones() separa los datos de entrega de las notas. */
   observaciones: string
   lineas: LineaPedido[]

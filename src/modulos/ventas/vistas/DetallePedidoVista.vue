@@ -493,7 +493,7 @@ async function alConfirmarPago(
 
         <ComprobanteEntregaVue
           v-if="entregado"
-          :id-comprobante="consulta.pedido.idComprobante"
+          :id-pedido="id"
           :folio="folio"
           @sesion-vencida="salirPorSesionVencida(enrutador)"
         />
