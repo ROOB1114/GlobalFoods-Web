@@ -52,6 +52,8 @@ export interface DetallePedido {
   idMetodoPago: number | null
   /** Referencia de la tarjeta o transferencia; null si no tiene. */
   referenciasPago: string | null
+  /** Foto del comprobante de entrega; null si no se adjuntó. Solo se muestra en un pedido Entregado. */
+  idComprobante: number | null
   lineas: LineaPedido[]
   eventos: EventoPedido[]
   totalKg: number
@@ -132,6 +134,7 @@ export function usarDetallePedido(id: number, opciones: { alVencerSesion: () => 
       metodoPago: textoMetodoPago(actual.metodoPago),
       idMetodoPago: actual.metodoPago,
       referenciasPago: actual.referenciasPago,
+      idComprobante: actual.idComprobante,
       lineas: actual.lineas,
       eventos: [...actual.eventos].sort((a, b) => a.fechaHora.localeCompare(b.fechaHora) || a.id - b.id),
       totalKg: actual.totalKg,

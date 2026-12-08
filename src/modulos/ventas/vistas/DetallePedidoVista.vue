@@ -15,6 +15,7 @@ import {
 } from '@/modulos/autenticacion/servicios/servicioAutenticacion'
 import AsignacionPedidoVue from '@/modulos/ventas/componentes/AsignacionPedidoVue.vue'
 import AvancePedidoVue from '@/modulos/ventas/componentes/AvancePedidoVue.vue'
+import ComprobanteEntregaVue from '@/modulos/ventas/componentes/ComprobanteEntregaVue.vue'
 import ModalCancelarPedidoVue from '@/modulos/ventas/componentes/ModalCancelarPedidoVue.vue'
 import ModalRegistrarPagoVue from '@/modulos/ventas/componentes/ModalRegistrarPagoVue.vue'
 import {
@@ -194,6 +195,8 @@ const puedeCancelar = computed(
   () => !!consulta.pedido && sePuedeCancelar(consulta.pedido.estado.estatus) && perfilPuedeCancelar(),
 )
 const cancelado = computed(() => consulta.pedido?.estado.estatus === ESTATUS.cancelado)
+/** El comprobante de entrega (foto del recibo) solo se muestra cuando el pedido ya se entregó. */
+const entregado = computed(() => consulta.pedido?.estado.estatus === ESTATUS.completado)
 
 const advertenciaCancelar = computed(() => {
   const estatus = consulta.pedido?.estado.estatus
@@ -486,6 +489,13 @@ async function alConfirmarPago(
           :editable="puedeAsignar"
           @guardado="alGuardarAsignacion"
           @error="alFallarAsignacion"
+        />
+
+        <ComprobanteEntregaVue
+          v-if="entregado"
+          :id-comprobante="consulta.pedido.idComprobante"
+          :folio="folio"
+          @sesion-vencida="salirPorSesionVencida(enrutador)"
         />
 
         <section class="tarjeta">
