@@ -1,7 +1,7 @@
 <script lang="ts">
 export interface Props {
-  /** IdComprobante del pago; null si no se adjuntó foto. */
-  idComprobante: number | null
+  /** Pedido Entregado del que se muestra el comprobante. */
+  idPedido: number
   folio: string
 }
 
@@ -15,7 +15,8 @@ export const MENSAJES_COMPROBANTE = {
 <script setup lang="ts">
 // Comprobante de entrega en el detalle de un pedido Entregado: la foto del recibo firmado que
 // se adjuntó al registrar la entrega (web o app móvil). La foto se pide con el token
-// (GET /api/archivos/:id), se muestra en miniatura y se puede ampliar.
+// (GET /api/pedidos/:id/comprobante), se muestra en miniatura y se puede ampliar.
+// Si la API responde 404, el pedido no tiene foto asociada a su pago.
 
 import { onBeforeUnmount, ref, watch } from 'vue'
 
@@ -23,40 +24,39 @@ import BotonVue from '@/componentes/BotonVue.vue'
 import EncabezadoSeccionVue from '@/componentes/EncabezadoSeccionVue.vue'
 import IconoVue from '@/componentes/IconoVue.vue'
 import ModalVue from '@/componentes/ModalVue.vue'
-import { ErrorPedidos, obtenerComprobante, type FotoComprobante } from '@/modulos/ventas/servicios/servicioPedidos'
+import { ErrorPedidos, obtenerComprobante } from '@/modulos/ventas/servicios/servicioPedidos'
 
 const props = defineProps<Props>()
 const emit = defineEmits<{ sesionVencida: [] }>()
 
-const foto = ref<FotoComprobante | null>(null)
+/** Dirección blob: de la foto descargada. */
+const foto = ref<string | null>(null)
+const sinFoto = ref(false)
 const cargando = ref(false)
 const error = ref('')
 const ampliada = ref(false)
-/** Evita que una respuesta vieja pise la del comprobante actual. */
+/** Evita que una respuesta vieja pise la del pedido actual. */
 let consultaActual = 0
 
 function liberar() {
-  if (foto.value?.esLocal) URL.revokeObjectURL(foto.value.src)
+  if (foto.value) URL.revokeObjectURL(foto.value)
   foto.value = null
 }
 
 async function cargar() {
-  const id = props.idComprobante
   const consulta = ++consultaActual
   liberar()
   error.value = ''
-  if (id === null) {
-    cargando.value = false
-    return
-  }
+  sinFoto.value = false
   cargando.value = true
   try {
-    const resultado = await obtenerComprobante(id)
+    const resultado = await obtenerComprobante(props.idPedido)
     if (consulta !== consultaActual) {
-      if (resultado.esLocal) URL.revokeObjectURL(resultado.src)
+      if (resultado) URL.revokeObjectURL(resultado)
       return
     }
     foto.value = resultado
+    sinFoto.value = resultado === null
   } catch (causa) {
     if (consulta !== consultaActual) return
     if (causa instanceof ErrorPedidos && causa.motivo === 'sesion') {
@@ -64,9 +64,7 @@ async function cargar() {
       return
     }
     error.value =
-      causa instanceof ErrorPedidos && (causa.motivo === 'sin_permiso' || causa.motivo === 'no_encontrado')
-        ? causa.message
-        : MENSAJES_COMPROBANTE.error
+      causa instanceof ErrorPedidos && causa.motivo === 'sin_permiso' ? causa.message : MENSAJES_COMPROBANTE.error
   } finally {
     if (consulta === consultaActual) cargando.value = false
   }
@@ -77,8 +75,8 @@ function alFallarImagen() {
   error.value = MENSAJES_COMPROBANTE.error
 }
 
-// Solo se vuelve a pedir si cambia el comprobante (la actualización periódica del detalle no la recarga).
-watch(() => props.idComprobante, cargar, { immediate: true })
+// Solo se vuelve a pedir si cambia el pedido (la actualización periódica del detalle no la recarga).
+watch(() => props.idPedido, cargar, { immediate: true })
 
 onBeforeUnmount(() => {
   consultaActual++
@@ -90,9 +88,9 @@ onBeforeUnmount(() => {
   <section class="tarjeta comprobante">
     <EncabezadoSeccionVue titulo="Comprobante de entrega" icono="imagen" />
 
-    <p v-if="idComprobante === null" class="comprobante__mensaje">{{ MENSAJES_COMPROBANTE.sinFoto }}</p>
+    <p v-if="cargando" class="comprobante__mensaje" role="status">{{ MENSAJES_COMPROBANTE.cargando }}</p>
 
-    <p v-else-if="cargando" class="comprobante__mensaje" role="status">{{ MENSAJES_COMPROBANTE.cargando }}</p>
+    <p v-else-if="sinFoto" class="comprobante__mensaje">{{ MENSAJES_COMPROBANTE.sinFoto }}</p>
 
     <div v-else-if="error" class="comprobante__error">
       <p role="alert">
@@ -109,7 +107,7 @@ onBeforeUnmount(() => {
       :aria-label="`Ampliar la foto del comprobante del pedido ${folio}`"
       @click="ampliada = true"
     >
-      <img :src="foto.src" :alt="`Foto del comprobante de entrega del pedido ${folio}`" @error="alFallarImagen" />
+      <img :src="foto" :alt="`Foto del comprobante de entrega del pedido ${folio}`" @error="alFallarImagen" />
       <span class="comprobante__ampliar" aria-hidden="true">
         <IconoVue nombre="lupa" :tamano="14" />
         Ampliar
@@ -123,7 +121,7 @@ onBeforeUnmount(() => {
       boton-cerrar
       @cerrar="ampliada = false"
     >
-      <img v-if="foto" class="comprobante__grande" :src="foto.src" :alt="`Foto del comprobante de entrega del pedido ${folio}`" />
+      <img v-if="foto" class="comprobante__grande" :src="foto" :alt="`Foto del comprobante de entrega del pedido ${folio}`" />
     </ModalVue>
   </section>
 </template>
