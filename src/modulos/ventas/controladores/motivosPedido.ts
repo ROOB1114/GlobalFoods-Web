@@ -3,7 +3,7 @@
 // (PedidosEventosAppVentas), de donde lo leen el historial del detalle y el reporte de
 // supervisión (CU-15: cancelaciones y entregas no realizadas con sus motivos).
 
-/** Máximo de la descripción cuando el motivo es "Otro" (RF-PED-03). */
+/** Máximo de la descripción cuando el motivo es "Otro" (RF-PED-03, RF-REP-02). */
 export const MAXIMO_DESCRIPCION_MOTIVO = 250
 
 export const OPCION_OTRO = 'Otro'
@@ -29,6 +29,7 @@ export const MENSAJES_MOTIVO = {
   cancelacionRequerida: 'Seleccione el motivo de la cancelación.',
   cancelacionOtroSinDescripcion: 'Describa el motivo de la cancelación.',
   noEntregaRequerida: 'Seleccione el motivo por el que no se entregó.',
+  noEntregaOtroSinDescripcion: 'Describa por qué no se entregó el pedido.',
 }
 
 /**
@@ -42,8 +43,8 @@ export function textoMotivo(opcion: string, descripcion: string): string {
 
 /**
  * Revisa el motivo capturado. Devuelve '' si está completo o el mensaje a mostrar: falta la
- * opción o, si se pasa `otroSinDescripcion`, la opción es "Otro" y no trae descripción (al
- * cancelar sí se exige, RF-PED-03; en la entrega no realizada la descripción es opcional, RF-REP-02).
+ * opción o, si se pasa `otroSinDescripcion`, la opción es "Otro" y no trae descripción (se exige
+ * al cancelar, RF-PED-03, y en la entrega no realizada, RF-REP-02).
  */
 export function revisarMotivo(
   opcion: string,
